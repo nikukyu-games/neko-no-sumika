@@ -36,7 +36,7 @@
   #hint { font-size: 12px; text-align: center; margin-bottom: 6px; min-height: 1.5em; }
   #bar { display: flex; gap: 8px; justify-content: center; }
   .slot {
-    position: relative; width: 62px; height: 62px; border-radius: 12px;
+    position: relative; width: 58px; height: 60px; border-radius: 12px;
     background: linear-gradient(#f3dfc2, #e2c29a); border: 2px solid #9a6a3d;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     font-size: 26px; box-shadow: 0 3px 0 #7a5230; touch-action: manipulation;
@@ -158,6 +158,7 @@
   <div id="bar">
     <div class="slot sel" data-item="paw">🐾<div class="label">あるく</div></div>
     <div class="slot" data-item="seed">🌱<div class="label">たね</div><div class="num" id="nSeed">0</div></div>
+    <div class="slot" data-item="bed">🧱<div class="label">かだん</div><div class="num" id="nBed"></div></div>
     <div class="slot disabled" data-item="stone">🪨<div class="label">いし</div><div class="num" id="nStone">0</div></div>
     <div class="slot disabled" data-item="wood">🪵<div class="label">ふるぎ</div><div class="num" id="nWood">0</div></div>
   </div>
@@ -757,8 +758,8 @@ const cat = {
   dustTimer: 0,
 };
 
-function setTask(type, point) {
-  cat.task = { type, point: clampToIsland(point.clone()) };
+function setTask(type, point, extra = {}) {
+  cat.task = { type, point: clampToIsland(point.clone()), ...extra };
   cat.state = 'walk';
   cat.actionTime = 0;
 }
@@ -773,7 +774,7 @@ function updateCat(dt, time) {
   const k = kitten;
   // --- 移動 ---
   if (cat.task && cat.state === 'walk') {
-    const stopDist = cat.task.type === 'walk' ? 0.08 : (cat.task.type === 'dig' ? 1.2 : 0.75);  // 掘るときは穴のふちに立つ
+    const stopDist = cat.task.type === 'walk' ? 0.08 : (cat.task.type === 'dig' ? 1.2 : (cat.task.build ? 1.5 : 0.75));  // 掘るときは穴のふち、花壇づくりは花壇のそとに立つ
     const dx = cat.task.point.x - cat.pos.x, dz = cat.task.point.z - cat.pos.z;
     const dist = Math.hypot(dx, dz);
     if (dist > 0.01) cat.heading = angleLerp(cat.heading, Math.atan2(dx, dz), Math.min(1, dt * 10));
@@ -955,14 +956,17 @@ function refreshUI() {
   document.getElementById('cozy').textContent = cozy;
   document.getElementById('flowerNum').textContent = flowers.filter(f => f.bloomed).length;
   document.getElementById('zukanNum').textContent = discovered.size;
+  document.getElementById('nBed').textContent = freeBedLeft() ? 'むりょう' : '';
   if (selected === 'seed' && !inv.seeds.some(s => seedKey(s) === selectedSeedKey)) selected = 'paw';
   document.querySelectorAll('.slot').forEach(el => {
     el.classList.toggle('sel', el.dataset.item === selected);
     if (el.dataset.item === 'seed') el.classList.toggle('disabled', inv.seeds.length <= 0);
   });
   const sel = selected === 'seed' ? inv.seeds.find(s => seedKey(s) === selectedSeedKey) : null;
-  document.getElementById('hint').textContent = sel
-    ? `👆 タップ：「${sel.n}」を植える`
+  document.getElementById('hint').textContent = selected === 'bed'
+    ? `👆 タップ：花壇をつくる（${freeBedLeft() ? 'はじめの1つは むりょう' : 'いし' + BED_COST + 'こ'}）`
+    : sel
+    ? `👆 タップ：花壇の中に「${sel.n}」を植える`
     : '👆 タップ：歩く　👇 長押し：掘る　✌️ 2本指：回す・ズーム';
 }
 function selectItem(item) {
@@ -970,6 +974,13 @@ function selectItem(item) {
     if (selected === 'seed') { selected = 'paw'; refreshUI(); return; }
     if (inv.seeds.length <= 0) { toast('🌱 たねは掘ると見つかるよ'); return; }
     openSeedBag();
+    return;
+  }
+  if (item === 'bed') {
+    if (selected === 'bed') { selected = 'paw'; refreshUI(); return; }
+    if (!canBuildBed()) { toast(`🪨 花壇には いしが${BED_COST}こ いるよ（掘ると見つかるよ）`); return; }
+    selected = 'bed'; refreshUI();
+    toast('🧱 花壇をつくる場所をタップしてね');
     return;
   }
   if (item === 'stone' || item === 'wood') { toast('🔨 つくる機能は、このあと作ります'); return; }
@@ -1032,12 +1043,14 @@ function finishDig() {
 
   // 見つかる物
   const found = [];
+  const wasFirst = firstDig;
   if (firstDig || Math.random() < 0.45) { inv.seeds.push(wildSeed()); found.push('🌱 たね'); firstDig = false; }
   if (depth > 4.5 && Math.random() < 0.7) { inv.stone++; found.push('🪨 いし'); }
   else if (depth > 2 && Math.random() < 0.25) { inv.stone++; found.push('🪨 いし'); }
   if (Math.random() < 0.1) { inv.wood++; found.push('🪵 ふるぎ'); }
   if (found.length) {
     toast(found.join('・') + ' を見つけた！');
+    if (wasFirst && !beds.length) setTimeout(() => toast('🧱 下の「かだん」で花壇をつくって、種を植えよう', 3200), 1900);
     spawnDust(new THREE.Vector3(p.x, gy, p.z), 16, 0xffe08a, 1.0);
   } else {
     toast('…なにも なかった');
@@ -1116,8 +1129,10 @@ function plantFlower(seedObj, x, z, age = 0) {
 }
 
 function finishPlant() {
+  if (cat.task.build) { finishBuildBed(); return; }
   const p = cat.task.point;
   cat.task = null; cat.state = 'idle';
+  if (!bedAt(p.x, p.z)) { toast('🧱 花は花壇の中に植えよう'); return; }
   const i = inv.seeds.findIndex(s => seedKey(s) === selectedSeedKey);
   if (i < 0) { refreshUI(); return; }
   for (const f of flowers) {
@@ -1145,6 +1160,8 @@ function tryBreed(dt) {
     for (let j = i + 1; j < open.length; j++) {
       const A = open[i], B = open[j];
       const d = Math.hypot(A.group.position.x - B.group.position.x, A.group.position.z - B.group.position.z);
+      const bA = bedAt(A.group.position.x, A.group.position.z);
+      if (!bA || bA !== bedAt(B.group.position.x, B.group.position.z)) continue;   // 同じ花壇の花どうしだけ
       if (d > BREED_DIST || Math.random() > 0.2) continue;
       const g = breed(A.seed.g, B.seed.g);
       const gen = Math.max(A.seed.gen || 0, B.seed.gen || 0) + 1;
@@ -1196,6 +1213,88 @@ function updateFlowers(dt, time) {
 }
 
 // =====================================================================
+// 花壇：自分で決めた場所に作る。花は花壇の中にだけ植えられる
+// =====================================================================
+const BED_W = 2.6, BED_D = 1.8;   // 花壇の大きさ（ワールド単位）
+const BED_COST = 3;               // いしの数（はじめの1つは無料）
+const beds = [];                  // { x, z, group }
+let freeBedUsed = false;
+const freeBedLeft = () => !freeBedUsed && beds.length === 0;
+const canBuildBed = () => freeBedLeft() || inv.stone >= BED_COST;
+
+const matSoil = new THREE.MeshLambertMaterial({ color: '#6e4a2e' });
+const STONE_GEO = new THREE.SphereGeometry(0.13, 8, 6);
+const STONE_MATS = ['#a39d93', '#8f897f', '#b5afa4'].map(c => new THREE.MeshLambertMaterial({ color: c }));
+
+function bedAt(px, pz, margin = 0) {
+  return beds.find(b => Math.abs(px - b.x) <= BED_W / 2 - 0.15 + margin && Math.abs(pz - b.z) <= BED_D / 2 - 0.15 + margin) || null;
+}
+
+function makeBed(x, z) {
+  const group = new THREE.Group();
+  // 土：地面の形に合わせて少し浮かせる
+  const geo = new THREE.PlaneGeometry(BED_W, BED_D, 12, 8);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, groundY(x + pos.getX(i), z + pos.getZ(i)) + 0.04);
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  const soil = new THREE.Mesh(geo, matSoil);
+  soil.position.set(x, 0, z);
+  group.add(soil);
+  // ふちの石
+  const hw = BED_W / 2, hd = BED_D / 2, per = 2 * (BED_W + BED_D);
+  const n = 26;
+  for (let i = 0; i < n; i++) {
+    let t = (i / n) * per, sx, sz;
+    if (t < BED_W) { sx = -hw + t; sz = -hd; }
+    else if ((t -= BED_W) < BED_D) { sx = hw; sz = -hd + t; }
+    else if ((t -= BED_D) < BED_W) { sx = hw - t; sz = hd; }
+    else { t -= BED_W; sx = -hw; sz = hd - t; }
+    const st = new THREE.Mesh(STONE_GEO, STONE_MATS[i % 3]);
+    const k = 0.85 + ((i * 37) % 10) / 30;
+    st.scale.set(1.2 * k, 0.75 * k, 1.0 * k);
+    st.rotation.y = i * 1.7;
+    st.position.set(x + sx, groundY(x + sx, z + sz) + 0.06, z + sz);
+    group.add(st);
+  }
+  scene.add(group);
+  const bed = { x, z, group };
+  beds.push(bed);
+  return bed;
+}
+
+function checkBedPlace(p) {
+  const c = clampToIsland(p.clone());
+  if (Math.abs(c.x - p.x) > 0.01 || Math.abs(c.z - p.z) > 0.01) return '🌊 島のはしには作れないよ';
+  const minX = world.position.x + (EDGE + 1) * S + BED_W / 2, maxX = world.position.x + (NX - 1 - EDGE - 1) * S - BED_W / 2;
+  const minZ = world.position.z + (EDGE + 1) * S + BED_D / 2, maxZ = world.position.z + (NZ - 1 - EDGE - 1) * S - BED_D / 2;
+  if (p.x < minX || p.x > maxX || p.z < minZ || p.z > maxZ) return '🌊 島のはしには作れないよ';
+  for (const b of beds) {
+    if (Math.abs(b.x - p.x) < BED_W + 0.3 && Math.abs(b.z - p.z) < BED_D + 0.3) return '🧱 となりの花壇と重なっちゃう';
+  }
+  const ys = [];
+  for (const dx of [-BED_W / 2, 0, BED_W / 2]) for (const dz of [-BED_D / 2, 0, BED_D / 2]) ys.push(groundY(p.x + dx, p.z + dz));
+  if (Math.max(...ys) - Math.min(...ys) > 1.0) return '⛰️ でこぼこしすぎて作れないよ';
+  return null;
+}
+
+function finishBuildBed() {
+  const p = cat.task.point;
+  cat.task = null; cat.state = 'idle';
+  const why = checkBedPlace(p);
+  if (why) { toast(why); return; }
+  if (!canBuildBed()) { toast(`🪨 いしが${BED_COST}こ いるよ`); selected = 'paw'; refreshUI(); return; }
+  if (freeBedLeft()) freeBedUsed = true; else inv.stone -= BED_COST;
+  const bed = makeBed(p.x, p.z);
+  spawnDust(new THREE.Vector3(bed.x, groundY(bed.x, bed.z) + 0.2, bed.z), 20, 0xfff3a0, 1.0);
+  toast('🌷 花壇ができた！ たね袋から種を選んで植えよう', 2600);
+  selected = 'paw';
+  markDirty();
+  refreshUI();
+}
+
+// =====================================================================
 // 保存（このスマホの中に保存。ほかの端末には引きつがれない）
 // =====================================================================
 const SAVE_KEY = 'nekoSumika.save.v1';
@@ -1208,6 +1307,7 @@ function saveGame() {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       v: 1, t: seed, digs: digLog,
       flowers: flowers.map(f => ({ x: r2(f.group.position.x), z: r2(f.group.position.z), s: f.seed, age: Math.min(f.age, GROW_TIME) })),
+      beds: beds.map(b => [r2(b.x), r2(b.z)]), freeBedUsed,
       inv, cozy, disc: [...discovered], author, firstDig,
       cat: [r2(cat.pos.x), r2(cat.pos.z)],
     }));
@@ -1283,7 +1383,8 @@ async function unpackGarden(code) {
 }
 async function gardenUrl() {
   const f = flowers.filter(x => x.bloomed).map(x => [Math.round(x.group.position.x * 20), Math.round(x.group.position.z * 20), x.seed.g, x.seed.n, seedAuthor(x.seed)]);
-  const code = await packGarden({ v: 1, t: seed, a: author, f });
+  const bd = beds.map(b => [Math.round(b.x * 20), Math.round(b.z * 20)]);
+  const code = await packGarden({ v: 1, t: seed, a: author, f, bd });
   return baseUrl() + '?garden=' + code;
 }
 
@@ -1605,7 +1706,13 @@ function onTap(x, y) {
     setTask('walk', p);
     return;
   }
-  if (selected === 'seed') {
+  if (selected === 'bed') {
+    const why = checkBedPlace(p);
+    if (why) { toast(why); return; }
+    spawnMarker(p, 0xc9a26b);
+    setTask('plant', p, { build: true });
+  } else if (selected === 'seed') {
+    if (!bedAt(p.x, p.z)) { toast(beds.length ? '🧱 花は花壇の中に植えよう' : '🧱 まず下の「かだん」で花壇をつくろう'); return; }
     spawnMarker(p, 0x6cbf4a);
     setTask('plant', p);
   } else {
@@ -1617,6 +1724,7 @@ function onLongPress(x, y) {
   if (visitMode) { toast('🐾 ここは見るだけ。掘れないよ'); return; }
   const p = pickGround(x, y);
   if (!p) return;
+  if (bedAt(p.x, p.z, 0.9)) { toast('🌷 花壇のそばは掘らないよ'); return; }
   spawnMarker(p, 0xc47a3a);
   setTask('dig', p);
   if (navigator.vibrate) navigator.vibrate(20);
@@ -1709,6 +1817,7 @@ async function startGame() {
     seed = Number(visitData.t) || 1;
     generateField();
     rebuildAll();
+    for (const b of (visitData.bd || []).slice(0, 40)) if (Array.isArray(b)) makeBed(Number(b[0]) / 20, Number(b[1]) / 20);
     for (const it of (visitData.f || []).slice(0, 200)) {
       if (!Array.isArray(it) || !validGenome(it[2])) continue;
       const s = makeSeed(it[2], 0, { n: clip(it[3], 20) || autoName(it[2]), b: clip(it[4], 12) });
@@ -1730,6 +1839,8 @@ async function startGame() {
       (save.disc || []).forEach(g => discovered.add(g));
       author = save.author || '';
       firstDig = save.firstDig !== false && !(save.digs || []).length;
+      for (const b of save.beds || []) makeBed(b[0], b[1]);
+      freeBedUsed = !!save.freeBedUsed || beds.length > 0;
       for (const f of save.flowers || []) if (f.s && validGenome(f.s.g)) plantFlower(f.s, f.x, f.z, f.age || 0);
       if (Array.isArray(save.cat)) cat.pos.set(save.cat[0], 0, save.cat[1]);
     } else {
@@ -1788,7 +1899,7 @@ async function startGame() {
 startGame();
 
 // 確認用（自動テストで使う）
-window.__game = { screenOf: (v) => { const q = new THREE.Vector3(v[0], v[1], v[2]).project(camera); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; }, cat, inv, flowers, setTask, selectItem, breed, seedToCode, codeToSeed, gardenUrl, saveGame, plantFlower, makeSeed, discovered, get cozy() { return cozy; }, get visitMode() { return visitMode; } };
+window.__game = { beds, makeBed, bedAt, checkBedPlace, screenOf: (v) => { const q = new THREE.Vector3(v[0], v[1], v[2]).project(camera); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; }, cat, inv, flowers, setTask, selectItem, breed, seedToCode, codeToSeed, gardenUrl, saveGame, plantFlower, makeSeed, discovered, get cozy() { return cozy; }, get visitMode() { return visitMode; } };
 </script>
 </body>
 </html>
