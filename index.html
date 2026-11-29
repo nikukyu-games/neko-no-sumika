@@ -46,6 +46,8 @@
     position: absolute; right: 4px; bottom: 2px; font-size: 13px; font-weight: bold;
     color: #fff; text-shadow: 0 0 3px #5a3a20, 0 0 3px #5a3a20;
   }
+  #nBed { left: 0; right: 0; top: -9px; bottom: auto; margin: 0 auto; width: max-content; font-size: 9px; padding: 1px 5px; border-radius: 8px; background: #e8682c; text-shadow: none; }
+  #nBed:empty { display: none; }
   .slot.sel { border-color: #e8682c; box-shadow: 0 0 0 3px #ffb347, 0 3px 0 #7a5230; }
   .slot.disabled { opacity: .55; }
   #toast {
@@ -866,7 +868,7 @@ function updateCat(dt, time) {
 // =====================================================================
 // 持ち物・居心地・図鑑・作者名
 // =====================================================================
-const inv = { seeds: [], stone: 0, wood: 0 };   // seeds: [{ g: 遺伝子, n: 名前, b: 作った人, gen: 何代目, mine: 自分で作ったか }]
+const inv = { seeds: [], stone: 0, wood: 0, plants: { clover: 0, shippo: 0, nekobell: 0 } };   // plants：ねこ植物   // seeds: [{ g: 遺伝子, n: 名前, b: 作った人, gen: 何代目, mine: 自分で作ったか }]
 let cozy = 0;
 let selected = 'paw';
 let selectedSeedKey = null;    // 植える種（遺伝子＋名前）
@@ -950,7 +952,7 @@ function breed(ga, gb) {
 }
 
 function refreshUI() {
-  document.getElementById('nSeed').textContent = inv.seeds.length;
+  document.getElementById('nSeed').textContent = inv.seeds.length + Object.values(inv.plants).reduce((a, b) => a + b, 0);
   document.getElementById('nStone').textContent = inv.stone;
   document.getElementById('nWood').textContent = inv.wood;
   document.getElementById('cozy').textContent = cozy;
@@ -963,7 +965,10 @@ function refreshUI() {
     if (el.dataset.item === 'seed') el.classList.toggle('disabled', inv.seeds.length <= 0);
   });
   const sel = selected === 'seed' ? inv.seeds.find(s => seedKey(s) === selectedSeedKey) : null;
-  document.getElementById('hint').textContent = selected === 'bed'
+  if (selected === 'deco' && !inv.plants[selectedDeco]) selected = 'paw';
+  document.getElementById('hint').textContent = selected === 'deco'
+    ? `👆 タップ：「${DECO[selectedDeco].name}」を植える（花壇の外）`
+    : selected === 'bed'
     ? `👆 タップ：花壇をつくる（${freeBedLeft() ? 'はじめの1つは むりょう' : 'いし' + BED_COST + 'こ'}）`
     : sel
     ? `👆 タップ：花壇の中に「${sel.n}」を植える`
@@ -971,8 +976,8 @@ function refreshUI() {
 }
 function selectItem(item) {
   if (item === 'seed') {
-    if (selected === 'seed') { selected = 'paw'; refreshUI(); return; }
-    if (inv.seeds.length <= 0) { toast('🌱 たねは掘ると見つかるよ'); return; }
+    if (selected === 'seed' || selected === 'deco') { selected = 'paw'; refreshUI(); return; }
+    if (inv.seeds.length <= 0 && !Object.values(inv.plants).some(v => v > 0)) { toast('🌱 たねは掘ると見つかるよ'); return; }
     openSeedBag();
     return;
   }
@@ -1048,6 +1053,7 @@ function finishDig() {
   if (depth > 4.5 && Math.random() < 0.7) { inv.stone++; found.push('🪨 いし'); }
   else if (depth > 2 && Math.random() < 0.25) { inv.stone++; found.push('🪨 いし'); }
   if (Math.random() < 0.1) { inv.wood++; found.push('🪵 ふるぎ'); }
+  if (depth < 2 && !wasFirst && Math.random() < 0.06) { inv.plants.clover++; found.push('🍀 四つ葉のねこクローバー'); }
   if (found.length) {
     toast(found.join('・') + ' を見つけた！');
     if (wasFirst && !beds.length) setTimeout(() => toast('🧱 下の「かだん」で花壇をつくって、種を植えよう', 3200), 1900);
@@ -1130,6 +1136,7 @@ function plantFlower(seedObj, x, z, age = 0) {
 
 function finishPlant() {
   if (cat.task.build) { finishBuildBed(); return; }
+  if (cat.task.deco) { finishPlaceDeco(); return; }
   const p = cat.task.point;
   cat.task = null; cat.state = 'idle';
   if (!bedAt(p.x, p.z)) { toast('🧱 花は花壇の中に植えよう'); return; }
@@ -1163,6 +1170,16 @@ function tryBreed(dt) {
       const bA = bedAt(A.group.position.x, A.group.position.z);
       if (!bA || bA !== bedAt(B.group.position.x, B.group.position.z)) continue;   // 同じ花壇の花どうしだけ
       if (d > BREED_DIST || Math.random() > 0.2) continue;
+      if (Math.random() < 0.07) {   // まれに、ひみつのねこ植物が生まれる
+        const key = Math.random() < 0.55 ? 'shippo' : 'nekobell';
+        inv.plants[key]++;
+        A.breedCd = B.breedCd = BREED_COOLDOWN;
+        const mid2 = new THREE.Vector3((A.group.position.x + B.group.position.x) / 2, Math.max(A.group.position.y, B.group.position.y) + 0.6, (A.group.position.z + B.group.position.z) / 2);
+        spawnDust(mid2, 26, 0xffd0f0, 1.4);
+        toast(`🌟 ひみつのねこ植物「${DECO[key].name}」が生まれた！（たね袋にあるよ）`, 3200);
+        markDirty(); refreshUI();
+        return;
+      }
       const g = breed(A.seed.g, B.seed.g);
       const gen = Math.max(A.seed.gen || 0, B.seed.gen || 0) + 1;
       const isNew = !discovered.has(g) && g !== A.seed.g && g !== B.seed.g;
@@ -1295,6 +1312,89 @@ function finishBuildBed() {
 }
 
 // =====================================================================
+// ねこ植物：めずらしい植物。庭の好きな所（花壇の外）に置ける。写真を貼った紙の人形
+// =====================================================================
+const DECO = {
+  clover:   { name: '四つ葉のねこクローバー', url: 'images/plants/plant_clover.webp',   h: 0.55, cozy: 2, how: '草むらを掘ると、ごくまれに見つかる' },
+  shippo:   { name: 'しっぽ草',             url: 'images/plants/plant_shippo.webp',   h: 1.0,  cozy: 2, how: '花壇で花を掛け合わせると、まれに生まれる' },
+  nekobell: { name: 'ねこベル',             url: 'images/plants/plant_nekobell.webp', h: 0.9,  cozy: 3, how: '花壇で花を掛け合わせると、まれに生まれる' },
+};
+const decos = [];            // { key, x, z, group, age }
+let selectedDeco = null;
+const decoTex = {};
+function decoTexture(key) {
+  if (!decoTex[key]) {
+    const t = new THREE.TextureLoader().load(DECO[key].url);
+    t.colorSpace = THREE.SRGBColorSpace;
+    decoTex[key] = t;
+  }
+  return decoTex[key];
+}
+function placeDeco(key, x, z, age = 1) {
+  const def = DECO[key];
+  if (!def) return null;
+  const tex = decoTexture(key);
+  const group = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.12, side: THREE.DoubleSide });
+  const make = (img) => {
+    const h = def.h, w = h * (img ? img.width / img.height : 0.9);
+    const geo = new THREE.PlaneGeometry(w, h); geo.translate(0, h / 2 - 0.02, 0);
+    return geo;
+  };
+  const mesh = new THREE.Mesh(make(tex.image), mat);
+  if (!tex.image) {   // 画像の読み込みが終わったら、横幅を画像に合わせる
+    const prev = tex.onUpdate;
+    tex.onUpdate = () => { mesh.geometry.dispose(); mesh.geometry = make(tex.image); if (prev) prev(); };
+  }
+  group.add(mesh);
+  group.position.set(x, groundY(x, z), z);
+  scene.add(group);
+  const d = { key, x, z, group, age };
+  decos.push(d);
+  return d;
+}
+function updateDecos(dt, time) {
+  camera.getWorldDirection(_camDir);
+  const yaw = Math.atan2(-_camDir.x, -_camDir.z);
+  for (const d of decos) {
+    d.group.rotation.y = yaw;
+    if (d.age < 1) { d.age = Math.min(1, d.age + dt * 1.8); }
+    const k = smooth(d.age);
+    d.group.scale.set(k, k * (1 + Math.sin(time * 1.4 + d.x * 3) * 0.015), k);
+    d.group.children[0].rotation.z = Math.sin(time * 1.2 + d.z * 2) * 0.03;
+  }
+}
+function finishPlaceDeco() {
+  const p = cat.task.point, key = cat.task.deco;
+  cat.task = null; cat.state = 'idle';
+  if (!inv.plants[key]) { selected = 'paw'; refreshUI(); return; }
+  if (bedAt(p.x, p.z, 0.2)) { toast('🌷 ねこ植物は花壇の外に置こう'); return; }
+  if (decos.some(d => Math.hypot(d.x - p.x, d.z - p.z) < 0.6)) { toast('🌿 となりと近すぎるよ'); return; }
+  inv.plants[key]--;
+  placeDeco(key, p.x, p.z, 0);
+  cozy += DECO[key].cozy;
+  spawnDust(new THREE.Vector3(p.x, groundY(p.x, p.z) + 0.3, p.z), 16, 0xfff3a0, 1.0);
+  toast(`🌿「${DECO[key].name}」を植えた！ ⭐+${DECO[key].cozy}`, 2400);
+  if (!inv.plants[key]) selected = 'paw';
+  markDirty(); refreshUI();
+}
+function giveDeco(key) {
+  if (!inv.plants[key]) return;
+  needAuthor(() => {
+    closeModal();
+    const url = baseUrl() + '?item=' + textToB64url(JSON.stringify([1, key, author]));
+    // わたした分は1つ減らす（同じリンクを何度も使えないようにはしていない）
+    inv.plants[key]--; markDirty(); refreshUI();
+    shareLink('ねこの住処 ねこ植物のおすそわけ', `🌿「${DECO[key].name}」をどうぞ！（${author}より）`, url);
+  });
+}
+function codeToDeco(code) {
+  const a = JSON.parse(b64urlToText(code));
+  if (!Array.isArray(a) || a[0] !== 1 || !DECO[a[1]]) throw new Error('bad item');
+  return { key: a[1], by: clip(a[2], 12) };
+}
+
+// =====================================================================
 // 保存（このスマホの中に保存。ほかの端末には引きつがれない）
 // =====================================================================
 const SAVE_KEY = 'nekoSumika.save.v1';
@@ -1308,6 +1408,7 @@ function saveGame() {
       v: 1, t: seed, digs: digLog,
       flowers: flowers.map(f => ({ x: r2(f.group.position.x), z: r2(f.group.position.z), s: f.seed, age: Math.min(f.age, GROW_TIME) })),
       beds: beds.map(b => [r2(b.x), r2(b.z)]), freeBedUsed,
+      decos: decos.map(d => [d.key, r2(d.x), r2(d.z)]),
       inv, cozy, disc: [...discovered], author, firstDig,
       cat: [r2(cat.pos.x), r2(cat.pos.z)],
     }));
@@ -1384,7 +1485,8 @@ async function unpackGarden(code) {
 async function gardenUrl() {
   const f = flowers.filter(x => x.bloomed).map(x => [Math.round(x.group.position.x * 20), Math.round(x.group.position.z * 20), x.seed.g, x.seed.n, seedAuthor(x.seed)]);
   const bd = beds.map(b => [Math.round(b.x * 20), Math.round(b.z * 20)]);
-  const code = await packGarden({ v: 1, t: seed, a: author, f, bd });
+  const dc = decos.map(d => [d.key, Math.round(d.x * 20), Math.round(d.z * 20)]);
+  const code = await packGarden({ v: 1, t: seed, a: author, f, bd, dc });
   return baseUrl() + '?garden=' + code;
 }
 
@@ -1468,7 +1570,8 @@ function groupedSeeds() {
 
 function openSeedBag() {
   const list = groupedSeeds();
-  if (!list.length) {
+  const plantKeys = Object.keys(DECO).filter(k => inv.plants[k] > 0);
+  if (!list.length && !plantKeys.length) {
     openModal('🎒 たね袋', '<p class="note">まだ種がないよ。長押しで掘ると見つかるよ。<br>咲いた花を2つ近くに植えると、新しい種ができることもあるよ。</p>');
     return;
   }
@@ -1483,7 +1586,24 @@ function openSeedBag() {
         ${s.mine ? `<button class="sbtn" data-act="name" data-i="${i}">なまえ</button>` : ''}
       </div>
     </div>`).join('');
-  openModal('🎒 たね袋', `<p class="note">花を2つ近くに咲かせると、まざった種ができるよ。「わたす」で友だちに送れるよ。</p>${rows}`);
+  const decoRows = plantKeys.map(k => `
+    <div class="seedrow">
+      <div class="sw" style="background:#f6ecd9 url('${DECO[k].url}') center/contain no-repeat"></div>
+      <div class="info"><div class="nm">${esc(DECO[k].name)}</div><div class="sub">ねこ植物・花壇の外に植える　⭐+${DECO[k].cozy}</div></div>
+      <div class="cnt">×${inv.plants[k]}</div>
+      <div class="btns">
+        <button class="sbtn" data-deco="plant" data-k="${k}">うえる</button>
+        <button class="sbtn" data-deco="give" data-k="${k}">わたす</button>
+      </div>
+    </div>`).join('');
+  openModal('🎒 たね袋', `<p class="note">同じ花壇に花を2つ近くに咲かせると、まざった種ができるよ。「わたす」で友だちに送れるよ。</p>${rows}${decoRows ? '<p class="note" style="margin-top:12px"><b>🌿 ねこ植物</b></p>' + decoRows : ''}`);
+  document.querySelectorAll('#mbody [data-deco]').forEach(btn => btn.addEventListener('click', () => {
+    const k = btn.dataset.k;
+    if (btn.dataset.deco === 'plant') {
+      selected = 'deco'; selectedDeco = k; closeModal(); refreshUI();
+      toast(`🌿「${DECO[k].name}」を植える場所をタップしてね（花壇の外）`);
+    } else giveDeco(k);
+  }));
   document.querySelectorAll('#mbody [data-act]').forEach(btn => btn.addEventListener('click', () => {
     const [k, { s }] = list[Number(btn.dataset.i)];
     if (btn.dataset.act === 'plant') {
@@ -1564,6 +1684,15 @@ function openReceive() {
   document.getElementById('recvOk').addEventListener('click', () => {
     const text = document.getElementById('recvIn').value.trim();
     const mSeed = text.match(/[?&]seed=([A-Za-z0-9_-]+)/);
+    const mItem = text.match(/[?&]item=([A-Za-z0-9_-]+)/);
+    if (mItem) {
+      try {
+        const it = codeToDeco(mItem[1]);
+        inv.plants[it.key]++; markDirty(); saveGame(); refreshUI(); closeModal();
+        toast(`🎁 ${it.by ? it.by + 'さんから' : ''}「${DECO[it.key].name}」をもらった！`, 2600);
+      } catch (e) { toast('🤔 リンクが読めなかったよ'); }
+      return;
+    }
     const mGarden = text.match(/[?&]garden=([A-Za-z0-9_-]+)/);
     if (mGarden) { location.href = baseUrl() + '?garden=' + mGarden[1]; return; }
     const code = mSeed ? mSeed[1] : (/^[A-Za-z0-9_-]{10,}$/.test(text) ? text : null);
@@ -1706,6 +1835,12 @@ function onTap(x, y) {
     setTask('walk', p);
     return;
   }
+  if (selected === 'deco') {
+    if (bedAt(p.x, p.z, 0.2)) { toast('🌷 ねこ植物は花壇の外に植えよう'); return; }
+    spawnMarker(p, 0xffb3d9);
+    setTask('plant', p, { deco: selectedDeco });
+    return;
+  }
   if (selected === 'bed') {
     const why = checkBedPlace(p);
     if (why) { toast(why); return; }
@@ -1805,6 +1940,7 @@ onResize();
 async function startGame() {
   const gardenCode = params.get('garden');
   const seedCode = params.get('seed');
+  const itemCode = params.get('item');
   let visitData = null;
   if (gardenCode) {
     try { visitData = await unpackGarden(gardenCode); } catch (e) { console.warn(e); toast('🤔 花壇のリンクが読めなかったよ'); }
@@ -1818,6 +1954,7 @@ async function startGame() {
     generateField();
     rebuildAll();
     for (const b of (visitData.bd || []).slice(0, 40)) if (Array.isArray(b)) makeBed(Number(b[0]) / 20, Number(b[1]) / 20);
+    for (const d of (visitData.dc || []).slice(0, 100)) if (Array.isArray(d) && DECO[d[0]]) placeDeco(d[0], Number(d[1]) / 20, Number(d[2]) / 20, 1);
     for (const it of (visitData.f || []).slice(0, 200)) {
       if (!Array.isArray(it) || !validGenome(it[2])) continue;
       const s = makeSeed(it[2], 0, { n: clip(it[3], 20) || autoName(it[2]), b: clip(it[4], 12) });
@@ -1835,6 +1972,8 @@ async function startGame() {
       for (const d of save.digs || []) { carveSphere(d[0], d[1], d[2], DIG_R, false); digLog.push(d); }
       rebuildAll();
       Object.assign(inv, { seeds: save.inv?.seeds || [], stone: save.inv?.stone || 0, wood: save.inv?.wood || 0 });
+      for (const k of Object.keys(DECO)) inv.plants[k] = Number(save.inv?.plants?.[k]) || 0;
+      for (const d of save.decos || []) if (DECO[d[0]]) placeDeco(d[0], d[1], d[2], 1);
       cozy = save.cozy || 0;
       (save.disc || []).forEach(g => discovered.add(g));
       author = save.author || '';
@@ -1856,10 +1995,15 @@ async function startGame() {
     if (seedCode) {
       try { gotFromLink = codeToSeed(seedCode); inv.seeds.push(gotFromLink); } catch (e) { toast('🤔 種のリンクが読めなかったよ'); }
     }
-    if (seedCode || gardenCode) history.replaceState(null, '', baseUrl());
+    let gotItem = null;
+    if (itemCode) {
+      try { gotItem = codeToDeco(itemCode); inv.plants[gotItem.key]++; markDirty(); } catch (e) { toast('🤔 リンクが読めなかったよ'); }
+    }
+    if (seedCode || gardenCode || itemCode) history.replaceState(null, '', baseUrl());
     if (gifts.length || gotFromLink) markDirty();
     setTimeout(() => {
-      if (gotFromLink) toast(`🎁 ${gotFromLink.b ? gotFromLink.b + 'さんから' : ''}「${gotFromLink.n}」の種をもらった！`, 2800);
+      if (gotItem) toast(`🎁 ${gotItem.by ? gotItem.by + 'さんから' : ''}「${DECO[gotItem.key].name}」をもらった！`, 2800);
+      else if (gotFromLink) toast(`🎁 ${gotFromLink.b ? gotFromLink.b + 'さんから' : ''}「${gotFromLink.n}」の種をもらった！`, 2800);
       else if (gifts.length) toast(`🎁 花壇でもらった種 ${gifts.length}こ を持ち帰ったよ`, 2600);
       else if (save) toast('🐾 おかえり！');
       else toast('👇 長押しで 掘ってみよう');
@@ -1886,6 +2030,7 @@ async function startGame() {
     updateCat(dt, time);
     if (wasBusy && cat.state === 'idle') markDirty();
     updateFlowers(dt, time);
+    updateDecos(dt, time);
     updateDust(dt);
     updateMarkers(dt);
     updateCamera(dt);
@@ -1899,7 +2044,7 @@ async function startGame() {
 startGame();
 
 // 確認用（自動テストで使う）
-window.__game = { beds, makeBed, bedAt, checkBedPlace, screenOf: (v) => { const q = new THREE.Vector3(v[0], v[1], v[2]).project(camera); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; }, cat, inv, flowers, setTask, selectItem, breed, seedToCode, codeToSeed, gardenUrl, saveGame, plantFlower, makeSeed, discovered, get cozy() { return cozy; }, get visitMode() { return visitMode; } };
+window.__game = { decos, placeDeco, DECO, beds, makeBed, bedAt, checkBedPlace, screenOf: (v) => { const q = new THREE.Vector3(v[0], v[1], v[2]).project(camera); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; }, cat, inv, flowers, setTask, selectItem, breed, seedToCode, codeToSeed, gardenUrl, saveGame, plantFlower, makeSeed, discovered, get cozy() { return cozy; }, get visitMode() { return visitMode; } };
 </script>
 </body>
 </html>
