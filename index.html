@@ -868,7 +868,7 @@ function updateCat(dt, time) {
 // =====================================================================
 // 持ち物・居心地・図鑑・作者名
 // =====================================================================
-const inv = { seeds: [], stone: 0, wood: 0, plants: { clover: 0, shippo: 0, nekobell: 0 } };   // plants：ねこ植物   // seeds: [{ g: 遺伝子, n: 名前, b: 作った人, gen: 何代目, mine: 自分で作ったか }]
+const inv = { seeds: [], stone: 0, wood: 0, plants: {} };   // plants：ねこ植物（キーごとの数）   // seeds: [{ g: 遺伝子, n: 名前, b: 作った人, gen: 何代目, mine: 自分で作ったか }]
 let cozy = 0;
 let selected = 'paw';
 let selectedSeedKey = null;    // 植える種（遺伝子＋名前）
@@ -1053,7 +1053,7 @@ function finishDig() {
   if (depth > 4.5 && Math.random() < 0.7) { inv.stone++; found.push('🪨 いし'); }
   else if (depth > 2 && Math.random() < 0.25) { inv.stone++; found.push('🪨 いし'); }
   if (Math.random() < 0.1) { inv.wood++; found.push('🪵 ふるぎ'); }
-  if (depth < 2 && !wasFirst && Math.random() < 0.06) { inv.plants.clover++; found.push('🍀 四つ葉のねこクローバー'); }
+  if (depth < 2 && !wasFirst && Math.random() < 0.06) { gainDeco('clover'); found.push('🍀 四つ葉のねこクローバー'); }
   if (found.length) {
     toast(found.join('・') + ' を見つけた！');
     if (wasFirst && !beds.length) setTimeout(() => toast('🧱 下の「かだん」で花壇をつくって、種を植えよう', 3200), 1900);
@@ -1171,12 +1171,12 @@ function tryBreed(dt) {
       if (!bA || bA !== bedAt(B.group.position.x, B.group.position.z)) continue;   // 同じ花壇の花どうしだけ
       if (d > BREED_DIST || Math.random() > 0.2) continue;
       if (Math.random() < 0.07) {   // まれに、ひみつのねこ植物が生まれる
-        const key = Math.random() < 0.55 ? 'shippo' : 'nekobell';
-        inv.plants[key]++;
+        const key = Math.random() < 0.6 ? pickShippo() : 'nekobell';
+        const first = gainDeco(key);
         A.breedCd = B.breedCd = BREED_COOLDOWN;
         const mid2 = new THREE.Vector3((A.group.position.x + B.group.position.x) / 2, Math.max(A.group.position.y, B.group.position.y) + 0.6, (A.group.position.z + B.group.position.z) / 2);
         spawnDust(mid2, 26, 0xffd0f0, 1.4);
-        toast(`🌟 ひみつのねこ植物「${DECO[key].name}」が生まれた！（たね袋にあるよ）`, 3200);
+        toast(`🌟 ${first ? 'はじめての' : ''}ねこ植物「${DECO[key].name}」が生まれた！（たね袋にあるよ）`, 3200);
         markDirty(); refreshUI();
         return;
       }
@@ -1316,10 +1316,32 @@ function finishBuildBed() {
 // =====================================================================
 const DECO = {
   clover:   { name: '四つ葉のねこクローバー', url: 'images/plants/plant_clover.webp',   h: 0.55, cozy: 2, how: '草むらを掘ると、ごくまれに見つかる' },
-  shippo:   { name: 'しっぽ草',             url: 'images/plants/plant_shippo.webp',   h: 1.0,  cozy: 2, how: '花壇で花を掛け合わせると、まれに生まれる' },
+  // しっぽ草：猫の毛色ちがい。w が大きいほど生まれやすい
+  shippo:        { name: 'しっぽ草（茶トラ）',     url: 'images/plants/plant_shippo.webp',        h: 1.0, cozy: 2, group: 'shippo', w: 20 },
+  shippo_kiji:   { name: 'しっぽ草（キジトラ）',   url: 'images/plants/plant_shippo_kiji.webp',   h: 1.0, cozy: 2, group: 'shippo', w: 20 },
+  shippo_saba:   { name: 'しっぽ草（サバトラ）',   url: 'images/plants/plant_shippo_saba.webp',   h: 1.0, cozy: 2, group: 'shippo', w: 16 },
+  shippo_gray:   { name: 'しっぽ草（グレー）',     url: 'images/plants/plant_shippo_gray.webp',   h: 1.0, cozy: 2, group: 'shippo', w: 14 },
+  shippo_kuro:   { name: 'しっぽ草（くろ）',       url: 'images/plants/plant_shippo_kuro.webp',   h: 1.0, cozy: 3, group: 'shippo', w: 9 },
+  shippo_shiro:  { name: 'しっぽ草（しろ）',       url: 'images/plants/plant_shippo_shiro.webp',  h: 1.0, cozy: 3, group: 'shippo', w: 9 },
+  shippo_sabi:   { name: 'しっぽ草（サビ）',       url: 'images/plants/plant_shippo_sabi.webp',   h: 1.0, cozy: 3, group: 'shippo', w: 6 },
+  shippo_mike:   { name: 'しっぽ草（三毛）',       url: 'images/plants/plant_shippo_mike.webp',   h: 1.0, cozy: 4, group: 'shippo', w: 4 },
+  shippo_bengal: { name: 'しっぽ草（ヒョウがら）', url: 'images/plants/plant_shippo_bengal.webp', h: 1.0, cozy: 5, group: 'shippo', w: 2 },
   nekobell: { name: 'ねこベル',             url: 'images/plants/plant_nekobell.webp', h: 0.9,  cozy: 3, how: '花壇で花を掛け合わせると、まれに生まれる' },
 };
 const decos = [];            // { key, x, z, group, age }
+const seenDeco = new Set();  // 手に入れたことのあるねこ植物（毛色の図鑑）
+function pickShippo() {     // 毛色を重みつきで選ぶ
+  const keys = Object.keys(DECO).filter(k => DECO[k].group === 'shippo');
+  let r = Math.random() * keys.reduce((a, k) => a + DECO[k].w, 0);
+  for (const k of keys) { r -= DECO[k].w; if (r <= 0) return k; }
+  return keys[0];
+}
+function gainDeco(key) {    // 手に入れる。はじめての毛色なら true
+  inv.plants[key] = (inv.plants[key] || 0) + 1;
+  const first = !seenDeco.has(key);
+  seenDeco.add(key);
+  return first;
+}
 let selectedDeco = null;
 const decoTex = {};
 function decoTexture(key) {
@@ -1408,7 +1430,7 @@ function saveGame() {
       v: 1, t: seed, digs: digLog,
       flowers: flowers.map(f => ({ x: r2(f.group.position.x), z: r2(f.group.position.z), s: f.seed, age: Math.min(f.age, GROW_TIME) })),
       beds: beds.map(b => [r2(b.x), r2(b.z)]), freeBedUsed,
-      decos: decos.map(d => [d.key, r2(d.x), r2(d.z)]),
+      decos: decos.map(d => [d.key, r2(d.x), r2(d.z)]), seenDeco: [...seenDeco],
       inv, cozy, disc: [...discovered], author, firstDig,
       cat: [r2(cat.pos.x), r2(cat.pos.z)],
     }));
@@ -1589,14 +1611,16 @@ function openSeedBag() {
   const decoRows = plantKeys.map(k => `
     <div class="seedrow">
       <div class="sw" style="background:#f6ecd9 url('${DECO[k].url}') center/contain no-repeat"></div>
-      <div class="info"><div class="nm">${esc(DECO[k].name)}</div><div class="sub">ねこ植物・花壇の外に植える　⭐+${DECO[k].cozy}</div></div>
+      <div class="info"><div class="nm">${esc(DECO[k].name)}</div><div class="sub">ねこ植物・花壇の外に植える　⭐+${DECO[k].cozy}${DECO[k].w && DECO[k].w <= 4 ? '　✨めずらしい' : ''}</div></div>
       <div class="cnt">×${inv.plants[k]}</div>
       <div class="btns">
         <button class="sbtn" data-deco="plant" data-k="${k}">うえる</button>
         <button class="sbtn" data-deco="give" data-k="${k}">わたす</button>
       </div>
     </div>`).join('');
-  openModal('🎒 たね袋', `<p class="note">同じ花壇に花を2つ近くに咲かせると、まざった種ができるよ。「わたす」で友だちに送れるよ。</p>${rows}${decoRows ? '<p class="note" style="margin-top:12px"><b>🌿 ねこ植物</b></p>' + decoRows : ''}`);
+  const shippoAll = Object.keys(DECO).filter(k => DECO[k].group === 'shippo');
+  const shippoSeen = shippoAll.filter(k => seenDeco.has(k)).length;
+  openModal('🎒 たね袋', `<p class="note">同じ花壇に花を2つ近くに咲かせると、まざった種ができるよ。「わたす」で友だちに送れるよ。</p>${rows}${decoRows ? `<p class="note" style="margin-top:12px"><b>🌿 ねこ植物</b>　しっぽ草の毛色 ${shippoSeen}/${shippoAll.length}</p>` + decoRows : ''}`);
   document.querySelectorAll('#mbody [data-deco]').forEach(btn => btn.addEventListener('click', () => {
     const k = btn.dataset.k;
     if (btn.dataset.deco === 'plant') {
@@ -1688,7 +1712,7 @@ function openReceive() {
     if (mItem) {
       try {
         const it = codeToDeco(mItem[1]);
-        inv.plants[it.key]++; markDirty(); saveGame(); refreshUI(); closeModal();
+        gainDeco(it.key); markDirty(); saveGame(); refreshUI(); closeModal();
         toast(`🎁 ${it.by ? it.by + 'さんから' : ''}「${DECO[it.key].name}」をもらった！`, 2600);
       } catch (e) { toast('🤔 リンクが読めなかったよ'); }
       return;
@@ -1972,7 +1996,9 @@ async function startGame() {
       for (const d of save.digs || []) { carveSphere(d[0], d[1], d[2], DIG_R, false); digLog.push(d); }
       rebuildAll();
       Object.assign(inv, { seeds: save.inv?.seeds || [], stone: save.inv?.stone || 0, wood: save.inv?.wood || 0 });
-      for (const k of Object.keys(DECO)) inv.plants[k] = Number(save.inv?.plants?.[k]) || 0;
+      for (const k of Object.keys(DECO)) { inv.plants[k] = Number(save.inv?.plants?.[k]) || 0; if (inv.plants[k]) seenDeco.add(k); }
+      (save.seenDeco || []).forEach(k => { if (DECO[k]) seenDeco.add(k); });
+      for (const d of save.decos || []) if (DECO[d[0]]) seenDeco.add(d[0]);
       for (const d of save.decos || []) if (DECO[d[0]]) placeDeco(d[0], d[1], d[2], 1);
       cozy = save.cozy || 0;
       (save.disc || []).forEach(g => discovered.add(g));
@@ -1997,7 +2023,7 @@ async function startGame() {
     }
     let gotItem = null;
     if (itemCode) {
-      try { gotItem = codeToDeco(itemCode); inv.plants[gotItem.key]++; markDirty(); } catch (e) { toast('🤔 リンクが読めなかったよ'); }
+      try { gotItem = codeToDeco(itemCode); gainDeco(gotItem.key); markDirty(); } catch (e) { toast('🤔 リンクが読めなかったよ'); }
     }
     if (seedCode || gardenCode || itemCode) history.replaceState(null, '', baseUrl());
     if (gifts.length || gotFromLink) markDirty();
@@ -2044,7 +2070,7 @@ async function startGame() {
 startGame();
 
 // 確認用（自動テストで使う）
-window.__game = { decos, placeDeco, DECO, beds, makeBed, bedAt, checkBedPlace, screenOf: (v) => { const q = new THREE.Vector3(v[0], v[1], v[2]).project(camera); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; }, cat, inv, flowers, setTask, selectItem, breed, seedToCode, codeToSeed, gardenUrl, saveGame, plantFlower, makeSeed, discovered, get cozy() { return cozy; }, get visitMode() { return visitMode; } };
+window.__game = { pickShippo, seenDeco, decos, placeDeco, DECO, beds, makeBed, bedAt, checkBedPlace, screenOf: (v) => { const q = new THREE.Vector3(v[0], v[1], v[2]).project(camera); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; }, cat, inv, flowers, setTask, selectItem, breed, seedToCode, codeToSeed, gardenUrl, saveGame, plantFlower, makeSeed, discovered, get cozy() { return cozy; }, get visitMode() { return visitMode; } };
 </script>
 </body>
 </html>
