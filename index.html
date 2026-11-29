@@ -95,6 +95,9 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const KITTEN_URL = 'models/cats/kitten_walk.glb';
 
 // =====================================================================
 // 世界（試作1と同じ：見えない細かいマスに「土の濃さ」を持たせて滑らかな地面を作る）
@@ -425,13 +428,114 @@ function makeKitten() {
   return { root, body, head, legs, tail };
 }
 
-const kitten = makeKitten();
+const kitten = makeKitten();       // 読み込み中・読み込み失敗のときの仮の子猫
 scene.add(kitten.root);
+
+// ----- Tripoの子猫（GLB・リグ付き・歩くアニメーション） -----
+// three.js は骨の名前の「.」を消すので upper_arm.L → upper_armL になる
+let glbCat = null;   // { root, pitch, mixer, walk, bones, rest }
+function loadKittenGlb() {
+  const loader = new GLTFLoader();
+  loader.load(KITTEN_URL, (gltf) => {
+    const model = gltf.scene;
+    const fur = model.getObjectByName('Kitten');
+    const inner = model.getObjectByName('KittenBody');
+    // 毛は板の集まりなので両面表示にする。中の体は毛の色に近い灰色にする
+    model.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+    if (fur) fur.material.side = THREE.DoubleSide;
+    if (inner) inner.material.color.set('#a39b95');
+
+    const root = new THREE.Group();
+    const pitch = new THREE.Group();   // 掘るときに前へ傾ける
+    pitch.position.y = 0.25; model.position.y = -0.25;
+    pitch.add(model);
+    root.add(pitch);
+    root.scale.setScalar(1.0);
+
+    const mixer = new THREE.AnimationMixer(model);
+    const clip = gltf.animations.find(a => /walk/i.test(a.name)) || gltf.animations[0];
+    const walk = clip ? mixer.clipAction(clip) : null;
+    if (walk) { walk.play(); walk.setEffectiveWeight(0); }
+
+    const names = ['upper_armL', 'upper_armR', 'forearmL', 'forearmR', 'head', 'neck', 'tail01', 'tail02'];
+    const bones = {};
+    for (const n of names) bones[n] = model.getObjectByName(n) || null;
+
+    scene.remove(kitten.root);
+    scene.add(root);
+    glbCat = { root, pitch, mixer, walk, bones, walkW: 0 };
+    toast('🐱 子猫がきたよ！');
+  }, undefined, (err) => {
+    console.warn('子猫のGLBを読み込めませんでした。仮の子猫で続けます。', err);
+  });
+}
+
+const _q = new THREE.Quaternion(), _e = new THREE.Euler();
+function addBoneRot(bone, x, y, z) {
+  if (!bone) return;
+  _q.setFromEuler(_e.set(x, y, z));
+  bone.quaternion.multiply(_q);
+}
+
+// GLBの子猫を動かす（歩く＝Walkアニメ、そのほかは骨を少し回して表現）
+function animateGlbCat(dt, time) {
+  const g = glbCat;
+  const walking = cat.state === 'walk';
+  g.walkW += ((walking ? 1 : 0) - g.walkW) * Math.min(1, dt * 8);
+  if (g.walk) {
+    g.walk.setEffectiveWeight(g.walkW);
+    g.walk.timeScale = 1.5;
+  }
+  g.mixer.update(dt);   // 重み0のときは、骨は元の立ち姿にもどる
+
+  const b = g.bones;
+  let pitch = 0;
+  if (cat.state === 'dig') {
+    const ph = cat.phase * 18;
+    pitch = 0.32;
+    addBoneRot(b.upper_armL, -0.55 + Math.sin(ph) * 0.6, 0, 0);
+    addBoneRot(b.upper_armR, -0.55 + Math.sin(ph + Math.PI) * 0.6, 0, 0);
+    addBoneRot(b.forearmL, 0.3 + Math.sin(ph) * 0.3, 0, 0);
+    addBoneRot(b.forearmR, 0.3 + Math.sin(ph + Math.PI) * 0.3, 0, 0);
+    addBoneRot(b.head, 0.25, 0, 0);
+    addBoneRot(b.tail01, 0, 0, Math.sin(ph * 0.25) * 0.35);
+  } else if (cat.state === 'plant') {
+    const ph = cat.phase * 9;
+    pitch = 0.22;
+    addBoneRot(b.upper_armL, -0.5 + Math.sin(ph) * 0.35, 0, 0);
+    addBoneRot(b.head, 0.35, 0, 0);
+    addBoneRot(b.tail01, 0, 0, Math.sin(ph * 0.4) * 0.3);
+  } else if (!walking) {
+    // ひと休み：しっぽゆらゆら・首かしげ
+    addBoneRot(b.tail01, 0, 0, Math.sin(time * 1.8) * 0.3);
+    addBoneRot(b.tail02, 0, 0, Math.sin(time * 1.8 - 0.6) * 0.25);
+    addBoneRot(b.head, Math.sin(time * 0.7) * 0.06, 0, Math.sin(time * 0.45) * 0.1);
+  }
+  g.pitch.rotation.x += (pitch - g.pitch.rotation.x) * Math.min(1, dt * 12);
+  g.root.position.copy(cat.pos);
+  g.root.rotation.y = cat.heading;
+}
+
+// 足もとの丸い影
+const shadowTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d');
+  const gr = x.createRadialGradient(32, 32, 2, 32, 32, 30);
+  gr.addColorStop(0, 'rgba(40,30,20,0.45)'); gr.addColorStop(1, 'rgba(40,30,20,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+})();
+const catShadow = new THREE.Mesh(
+  new THREE.PlaneGeometry(1.1, 1.3),
+  new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })
+);
+catShadow.rotation.x = -Math.PI / 2;
+scene.add(catShadow);
 
 const cat = {
   pos: new THREE.Vector3(0, 0, 0),
   heading: 0,
-  speed: 3.2,
+  speed: 2.4,
   state: 'idle',        // idle | walk | dig | plant
   task: null,           // { type: 'walk'|'dig'|'plant', point: Vector3 }
   actionTime: 0,
@@ -474,9 +578,25 @@ function updateCat(dt, time) {
     cat.heading = angleLerp(cat.heading, Math.atan2(dx, dz), Math.min(1, dt * 10));
   }
   cat.pos.y = groundY(cat.pos.x, cat.pos.z);
+  catShadow.position.set(cat.pos.x, cat.pos.y + 0.03, cat.pos.z);
+  catShadow.rotation.z = -cat.heading;
 
   // --- 動き（アニメーション） ---
   cat.phase += dt;
+  if (glbCat) {
+    // 掘る・植えるの時間を進める（見た目はGLB側で動かす）
+    if (cat.state === 'dig') {
+      cat.actionTime += dt;
+      cat.dustTimer -= dt;
+      if (cat.dustTimer <= 0) { cat.dustTimer = 0.12; spawnDust(cat.task.point, 5, 0x8a5d36, 0.6); }
+      if (cat.actionTime > 1.0) finishDig();
+    } else if (cat.state === 'plant') {
+      cat.actionTime += dt;
+      if (cat.actionTime > 0.8) finishPlant();
+    }
+    animateGlbCat(dt, time);
+    return;
+  }
   let bodyPitch = 0, bob = 0, headTilt = 0;
   const L = k.legs;
   if (cat.state === 'walk') {
@@ -885,6 +1005,7 @@ controls.target.set(cat.pos.x, cat.pos.y + 0.6, cat.pos.z);
 camera.position.set(cat.pos.x, cat.pos.y + 4.5, cat.pos.z + 6.5);
 controls.update();
 refreshUI();
+loadKittenGlb();
 document.getElementById('loading').remove();
 setTimeout(() => toast('👇 長押しで 掘ってみよう'), 600);
 
