@@ -100,7 +100,19 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const KITTEN_URL = 'models/cats/kitten_walk.glb';
 // 子猫の見た目：'sprite' ＝写真をそのまま貼った紙の人形、'glb' ＝Tripoの3Dモデル
 const CAT_MODE = 'sprite';
-const KITTEN_SPRITE_URL = 'images/cats/kitten_stand.webp';   // 左向きに立っている子猫（背景透明）
+// 紙の人形のポーズ（どれも左向き・背景透明）。h はワールドでの高さ
+const KITTEN_SPRITES = {
+  front:   { url: 'images/cats/kitten_front.webp',   h: 1.00 },  // 正面
+  front34: { url: 'images/cats/kitten_front34.webp', h: 0.98 },  // ななめ前
+  side:    { url: 'images/cats/kitten_side.webp',    h: 0.96 },  // 横
+  back34:  { url: 'images/cats/kitten_back34.webp',  h: 0.98 },  // ななめ後ろ
+  back:    { url: 'images/cats/kitten_back.webp',    h: 0.99 },  // 後ろ
+  stand34: { url: 'images/cats/kitten_stand34.webp', h: 1.00 },  // ななめ前・しっぽ上げ
+  walk1:   { url: 'images/cats/kitten_walk1.webp',   h: 0.91 },  // 歩く1
+  walk2:   { url: 'images/cats/kitten_walk2.webp',   h: 0.95 },  // 歩く2
+  pounce:  { url: 'images/cats/kitten_pounce.webp',  h: 0.78 },  // 前足を出す（掘る）
+  sleep:   { url: 'images/cats/kitten_sleep.webp',   h: 0.75 },  // 寝る
+};
 
 // =====================================================================
 // 世界（試作1と同じ：見えない細かいマスに「土の濃さ」を持たせて滑らかな地面を作る）
@@ -529,36 +541,58 @@ function animateGlbCat(dt, time) {
 }
 
 // ----- 紙の人形の子猫（写真をそのまま板に貼る） -----
-// 板はいつもカメラの方を向く。画像は左向きなので、画面の右へ進むときは左右反転する
-let spriteCat = null;   // { root, pivot, plane, facing }
+// 板はいつもカメラの方を向く。進む向き（こちらへ・横・向こうへ）と動きでポーズの画像を切り替え、
+// 画像は左向きなので、画面の右へ進むときは左右反転する
+let spriteCat = null;   // { root, pivot, flip, meshes, current, facing, flipT, idleTime, frameTime }
 function loadKittenSprite() {
-  new THREE.TextureLoader().load(KITTEN_SPRITE_URL, (tex) => {
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    const img = tex.image;
-    const h = 1.05;                                  // 子猫の高さ（ワールド単位）
-    const w = h * img.width / img.height;
-    const geo = new THREE.PlaneGeometry(w, h);
-    geo.translate(0, h / 2 - 0.02, 0);               // 足もとを地面に合わせる
-    const mat = new THREE.MeshBasicMaterial({
-      map: tex, transparent: true, alphaTest: 0.12, side: THREE.DoubleSide, depthWrite: true,
+  const loader = new THREE.TextureLoader();
+  const names = Object.keys(KITTEN_SPRITES);
+  const meshes = {};
+  let done = 0, failed = false;
+  const pivot = new THREE.Group();   // 傾き・はずみ
+  const flip = new THREE.Group();    // 左右反転
+  pivot.add(flip);
+  for (const name of names) {
+    const def = KITTEN_SPRITES[name];
+    loader.load(def.url, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      const h = def.h, w = h * tex.image.width / tex.image.height;
+      const geo = new THREE.PlaneGeometry(w, h);
+      geo.translate(0, h / 2 - 0.02, 0);   // 足もとを地面に合わせる
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.12, side: THREE.DoubleSide });
+      const m = new THREE.Mesh(geo, mat);
+      m.visible = false;
+      flip.add(m);
+      meshes[name] = m;
+      if (++done === names.length && !failed) start();
+    }, undefined, (err) => {
+      failed = true;
+      console.warn('子猫の画像を読み込めませんでした。仮の子猫で続けます。', def.url, err);
     });
-    const plane = new THREE.Mesh(geo, mat);
-    const pivot = new THREE.Group();   // 傾き・はずみ
-    pivot.add(plane);
-    const root = new THREE.Group();    // 地面の位置・カメラの方を向く
+  }
+  function start() {
+    const root = new THREE.Group();
     root.add(pivot);
     scene.remove(kitten.root);
     if (glbCat) scene.remove(glbCat.root);
     scene.add(root);
-    spriteCat = { root, pivot, plane, facing: 1, flipT: 1 };
+    spriteCat = { root, pivot, flip, meshes, current: null, facing: 1, flipT: 1, idleTime: 0, frameTime: 0 };
+    showPose('front');
     toast('🐱 子猫がきたよ！');
-  }, undefined, (err) => {
-    console.warn('子猫の画像を読み込めませんでした。仮の子猫で続けます。', err);
-  });
+  }
 }
 
-const _camDir = new THREE.Vector3(), _moveDir = new THREE.Vector3(), _right = new THREE.Vector3();
+function showPose(name) {
+  const s = spriteCat;
+  if (s.current === name) return;
+  if (s.current) s.meshes[s.current].visible = false;
+  s.meshes[name].visible = true;
+  s.current = name;
+}
+
+const SLEEP_AFTER = 8;   // 何秒じっとしていたら寝るか
+const _camDir = new THREE.Vector3(), _moveDir = new THREE.Vector3(), _right = new THREE.Vector3(), _toCam = new THREE.Vector3();
 function animateSpriteCat(dt, time) {
   const s = spriteCat;
   // 板をカメラの方へ向ける（縦軸だけ回す）
@@ -567,34 +601,59 @@ function animateSpriteCat(dt, time) {
   s.root.rotation.y = yaw;
   s.root.position.copy(cat.pos);
 
-  // 進む向きが画面の右か左かで反転（画像は左向き＝facing 1）
+  // 進む向きを「画面の右・左」と「こちらへ・向こうへ」に分ける
   _moveDir.set(Math.sin(cat.heading), 0, Math.cos(cat.heading));
-  _right.set(Math.cos(yaw), 0, -Math.sin(yaw));      // 画面の右方向
+  _right.set(Math.cos(yaw), 0, -Math.sin(yaw));           // 画面の右
+  _toCam.set(Math.sin(yaw), 0, Math.cos(yaw));            // こちら（カメラ）向き
   const side = _moveDir.dot(_right);
-  if (Math.abs(side) > 0.15) s.facing = side > 0 ? -1 : 1;
-  s.flipT += (s.facing - s.flipT) * Math.min(1, dt * 14);   // くるっと向きを変える
-  s.plane.scale.x = Math.abs(s.flipT) < 0.08 ? 0.08 * Math.sign(s.flipT || 1) : s.flipT;
+  const toward = _moveDir.dot(_toCam);
+  if (Math.abs(side) > 0.15) s.facing = side > 0 ? -1 : 1;   // 画像は左向き＝1
 
-  // 動き
+  // ポーズを選ぶ
+  let pose = 'front';
   let bob = 0, tilt = 0, sy = 1;
-  const fwd = s.facing;   // 頭がある側（画面の左＝+）
+  s.frameTime += dt;
   if (cat.state === 'walk') {
+    s.idleTime = 0;
     const ph = cat.phase * 12;
-    bob = Math.abs(Math.sin(ph)) * 0.08;               // ぴょこぴょこ
-    tilt = Math.sin(ph) * 0.05;                        // よちよち
-    sy = 1 + Math.sin(ph * 2) * 0.03;
+    if (toward < -0.55) {
+      pose = Math.abs(side) > 0.35 ? 'back34' : 'back';       // 向こうへ歩く
+      tilt = Math.sin(ph) * 0.06;
+    } else {
+      pose = Math.floor(cat.phase * 7) % 2 === 0 ? 'walk1' : 'walk2';  // こちら・横へ歩く（2枚を交互に）
+      tilt = Math.sin(ph) * 0.03;
+    }
+    bob = Math.abs(Math.sin(ph)) * 0.06;
+    sy = 1 + Math.sin(ph * 2) * 0.025;
   } else if (cat.state === 'dig') {
+    s.idleTime = 0;
     const ph = cat.phase * 22;
-    tilt = 0.32 * fwd + Math.sin(ph) * 0.06;            // 頭を下げて前へ傾く
-    bob = Math.abs(Math.sin(ph)) * 0.03;
-    sy = 0.94 + Math.sin(ph) * 0.03;
+    pose = Math.floor(cat.phase * 8) % 2 === 0 ? 'pounce' : 'stand34';  // 前足でかく
+    tilt = 0.12 * s.facing + Math.sin(ph) * 0.04;
+    bob = Math.abs(Math.sin(ph)) * 0.02;
   } else if (cat.state === 'plant') {
+    s.idleTime = 0;
     const ph = cat.phase * 10;
-    tilt = (0.18 + Math.sin(ph) * 0.06) * fwd;
+    pose = 'front34';
+    tilt = (0.15 + Math.sin(ph) * 0.06) * s.facing;
   } else {
-    sy = 1 + Math.sin(time * 2.4) * 0.012;              // 呼吸
-    tilt = Math.sin(time * 0.6) * 0.02;
+    s.idleTime += dt;
+    if (s.idleTime > SLEEP_AFTER) {
+      pose = 'sleep';
+      sy = 1 + Math.sin(time * 1.6) * 0.02;              // すやすや
+    } else {
+      pose = s.idleTime < 2.5 ? 'stand34' : 'front';     // 立ち止まって、こちらを見る
+      sy = 1 + Math.sin(time * 2.4) * 0.012;
+      tilt = Math.sin(time * 0.6) * 0.02;
+    }
   }
+  showPose(pose);
+
+  // 正面・後ろ姿は反転しない。それ以外は進む向きに合わせて反転
+  const target = (pose === 'front' || pose === 'back') ? 1 : s.facing;
+  s.flipT += (target - s.flipT) * Math.min(1, dt * 14);
+  s.flip.scale.x = Math.abs(s.flipT) < 0.08 ? 0.08 * Math.sign(s.flipT || 1) : s.flipT;
+
   s.pivot.position.y = bob;
   s.pivot.rotation.z += (tilt - s.pivot.rotation.z) * Math.min(1, dt * 14);
   s.pivot.scale.set(1 / Math.sqrt(sy), sy, 1);
@@ -643,7 +702,7 @@ function updateCat(dt, time) {
   const k = kitten;
   // --- 移動 ---
   if (cat.task && cat.state === 'walk') {
-    const stopDist = cat.task.type === 'walk' ? 0.08 : 0.75;
+    const stopDist = cat.task.type === 'walk' ? 0.08 : (cat.task.type === 'dig' ? 1.2 : 0.75);  // 掘るときは穴のふちに立つ
     const dx = cat.task.point.x - cat.pos.x, dz = cat.task.point.z - cat.pos.z;
     const dist = Math.hypot(dx, dz);
     if (dist > 0.01) cat.heading = angleLerp(cat.heading, Math.atan2(dx, dz), Math.min(1, dt * 10));
