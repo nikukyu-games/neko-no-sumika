@@ -442,8 +442,17 @@ function loadKittenGlb() {
     const inner = model.getObjectByName('KittenBody');
     // 毛は板の集まりなので両面表示にする。中の体は毛の色に近い灰色にする
     model.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
-    if (fur) fur.material.side = THREE.DoubleSide;
-    if (inner) inner.material.color.set('#a39b95');
+    if (fur) {
+      // 暗く濁って見えるので、毛を明るく・少し青みの灰色に寄せる（応急処置）
+      fur.material.side = THREE.DoubleSide;
+      fur.material.color.set('#eef0f5');
+      fur.material.emissive = new THREE.Color(0xffffff);
+      fur.material.emissiveMap = fur.material.map;
+      fur.material.emissiveIntensity = 0.45;
+      fur.material.roughness = 1;
+      fur.material.needsUpdate = true;
+    }
+    if (inner) inner.material.color.set('#d9d4d0');
 
     const root = new THREE.Group();
     const pitch = new THREE.Group();   // 掘るときに前へ傾ける
