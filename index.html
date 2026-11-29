@@ -98,6 +98,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const KITTEN_URL = 'models/cats/kitten_walk.glb';
+// 子猫の見た目：'sprite' ＝写真をそのまま貼った紙の人形、'glb' ＝Tripoの3Dモデル
+const CAT_MODE = 'sprite';
+const KITTEN_SPRITE_URL = 'images/cats/kitten_stand.webp';   // 左向きに立っている子猫（背景透明）
 
 // =====================================================================
 // 世界（試作1と同じ：見えない細かいマスに「土の濃さ」を持たせて滑らかな地面を作る）
@@ -525,6 +528,78 @@ function animateGlbCat(dt, time) {
   g.root.rotation.y = cat.heading;
 }
 
+// ----- 紙の人形の子猫（写真をそのまま板に貼る） -----
+// 板はいつもカメラの方を向く。画像は左向きなので、画面の右へ進むときは左右反転する
+let spriteCat = null;   // { root, pivot, plane, facing }
+function loadKittenSprite() {
+  new THREE.TextureLoader().load(KITTEN_SPRITE_URL, (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const img = tex.image;
+    const h = 1.05;                                  // 子猫の高さ（ワールド単位）
+    const w = h * img.width / img.height;
+    const geo = new THREE.PlaneGeometry(w, h);
+    geo.translate(0, h / 2 - 0.02, 0);               // 足もとを地面に合わせる
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex, transparent: true, alphaTest: 0.12, side: THREE.DoubleSide, depthWrite: true,
+    });
+    const plane = new THREE.Mesh(geo, mat);
+    const pivot = new THREE.Group();   // 傾き・はずみ
+    pivot.add(plane);
+    const root = new THREE.Group();    // 地面の位置・カメラの方を向く
+    root.add(pivot);
+    scene.remove(kitten.root);
+    if (glbCat) scene.remove(glbCat.root);
+    scene.add(root);
+    spriteCat = { root, pivot, plane, facing: 1, flipT: 1 };
+    toast('🐱 子猫がきたよ！');
+  }, undefined, (err) => {
+    console.warn('子猫の画像を読み込めませんでした。仮の子猫で続けます。', err);
+  });
+}
+
+const _camDir = new THREE.Vector3(), _moveDir = new THREE.Vector3(), _right = new THREE.Vector3();
+function animateSpriteCat(dt, time) {
+  const s = spriteCat;
+  // 板をカメラの方へ向ける（縦軸だけ回す）
+  camera.getWorldDirection(_camDir);
+  const yaw = Math.atan2(-_camDir.x, -_camDir.z);
+  s.root.rotation.y = yaw;
+  s.root.position.copy(cat.pos);
+
+  // 進む向きが画面の右か左かで反転（画像は左向き＝facing 1）
+  _moveDir.set(Math.sin(cat.heading), 0, Math.cos(cat.heading));
+  _right.set(Math.cos(yaw), 0, -Math.sin(yaw));      // 画面の右方向
+  const side = _moveDir.dot(_right);
+  if (Math.abs(side) > 0.15) s.facing = side > 0 ? -1 : 1;
+  s.flipT += (s.facing - s.flipT) * Math.min(1, dt * 14);   // くるっと向きを変える
+  s.plane.scale.x = Math.abs(s.flipT) < 0.08 ? 0.08 * Math.sign(s.flipT || 1) : s.flipT;
+
+  // 動き
+  let bob = 0, tilt = 0, sy = 1;
+  const fwd = s.facing;   // 頭がある側（画面の左＝+）
+  if (cat.state === 'walk') {
+    const ph = cat.phase * 12;
+    bob = Math.abs(Math.sin(ph)) * 0.08;               // ぴょこぴょこ
+    tilt = Math.sin(ph) * 0.05;                        // よちよち
+    sy = 1 + Math.sin(ph * 2) * 0.03;
+  } else if (cat.state === 'dig') {
+    const ph = cat.phase * 22;
+    tilt = 0.32 * fwd + Math.sin(ph) * 0.06;            // 頭を下げて前へ傾く
+    bob = Math.abs(Math.sin(ph)) * 0.03;
+    sy = 0.94 + Math.sin(ph) * 0.03;
+  } else if (cat.state === 'plant') {
+    const ph = cat.phase * 10;
+    tilt = (0.18 + Math.sin(ph) * 0.06) * fwd;
+  } else {
+    sy = 1 + Math.sin(time * 2.4) * 0.012;              // 呼吸
+    tilt = Math.sin(time * 0.6) * 0.02;
+  }
+  s.pivot.position.y = bob;
+  s.pivot.rotation.z += (tilt - s.pivot.rotation.z) * Math.min(1, dt * 14);
+  s.pivot.scale.set(1 / Math.sqrt(sy), sy, 1);
+}
+
 // 足もとの丸い影
 const shadowTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -592,8 +667,8 @@ function updateCat(dt, time) {
 
   // --- 動き（アニメーション） ---
   cat.phase += dt;
-  if (glbCat) {
-    // 掘る・植えるの時間を進める（見た目はGLB側で動かす）
+  if (glbCat || spriteCat) {
+    // 掘る・植えるの時間を進める（見た目はGLB／紙の人形の側で動かす）
     if (cat.state === 'dig') {
       cat.actionTime += dt;
       cat.dustTimer -= dt;
@@ -603,7 +678,8 @@ function updateCat(dt, time) {
       cat.actionTime += dt;
       if (cat.actionTime > 0.8) finishPlant();
     }
-    animateGlbCat(dt, time);
+    if (spriteCat) animateSpriteCat(dt, time);
+    else animateGlbCat(dt, time);
     return;
   }
   let bodyPitch = 0, bob = 0, headTilt = 0;
@@ -1011,10 +1087,11 @@ rebuildAll();
 cat.pos.set(0, 0, 0);
 cat.pos.y = groundY(0, 0);
 controls.target.set(cat.pos.x, cat.pos.y + 0.6, cat.pos.z);
-camera.position.set(cat.pos.x, cat.pos.y + 4.5, cat.pos.z + 6.5);
+camera.position.set(cat.pos.x, cat.pos.y + 3.2, cat.pos.z + 5.2);
 controls.update();
 refreshUI();
-loadKittenGlb();
+if (CAT_MODE === 'sprite') loadKittenSprite();
+else loadKittenGlb();
 document.getElementById('loading').remove();
 setTimeout(() => toast('👇 長押しで 掘ってみよう'), 600);
 
