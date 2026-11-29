@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#8fd0ff">
-<title>ねこの住処づくり 試作2：子猫が掘る・植える</title>
+<title>ねこの住処づくり 試作3：花の品種改良と交換</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -50,10 +50,62 @@
   .slot.disabled { opacity: .55; }
   #toast {
     position: fixed; left: 50%; top: 28%; transform: translate(-50%, -50%) scale(.8);
-    padding: 10px 18px; font-weight: bold; font-size: 18px; white-space: nowrap;
+    padding: 10px 18px; font-weight: bold; font-size: 16px; line-height: 1.45; text-align: center; width: max-content; max-width: 88vw;
     opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none;
   }
   #toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #menu {
+    position: fixed; right: 10px; top: calc(env(safe-area-inset-top, 0px) + 82px);
+    display: flex; flex-direction: column; gap: 8px; z-index: 5;
+  }
+  .mbtn {
+    width: 50px; height: 50px; border-radius: 50%; font-size: 22px; padding: 0;
+    background: linear-gradient(#f3dfc2, #e2c29a); border: 2px solid #9a6a3d; box-shadow: 0 3px 0 #7a5230;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; color: #4a3626; line-height: 1;
+  }
+  .mbtn span { font-size: 9px; font-weight: bold; margin-top: 2px; }
+  .mbtn:active { transform: translateY(2px); box-shadow: 0 1px 0 #7a5230; }
+  button {
+    font: inherit; font-weight: bold; font-size: 14px; color: #fff;
+    background: linear-gradient(#d39a5c, #a96f3b);
+    border: 2px solid #7a5230; border-radius: 12px; padding: 10px 14px;
+    box-shadow: 0 3px 0 #6b4526; touch-action: manipulation;
+  }
+  button:active { transform: translateY(2px); box-shadow: 0 1px 0 #6b4526; }
+  button.danger { background: linear-gradient(#e08a7a, #b8574a); border-color: #8a3a30; box-shadow: 0 3px 0 #6e2c24; }
+  .modal {
+    position: fixed; inset: 0; background: rgba(40, 25, 10, .35); z-index: 20;
+    display: flex; align-items: flex-end; justify-content: center;
+  }
+  .modal.hidden { display: none; }
+  .sheet {
+    width: calc(100% - 20px); max-width: 480px; max-height: 75vh; overflow: auto; padding: 12px 14px;
+    margin-bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  }
+  .mhead { display: flex; justify-content: space-between; align-items: center; font-weight: bold; font-size: 17px; margin-bottom: 6px; }
+  .mhead button { padding: 4px 10px; font-size: 14px; }
+  .note { font-size: 12px; line-height: 1.6; margin: 6px 0; }
+  .seedrow { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px dashed #d8b88f; }
+  .sw { width: 40px; height: 40px; border-radius: 50%; flex: none; position: relative; box-shadow: inset 0 0 0 2px rgba(0,0,0,.08); }
+  .sw i { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%); }
+  .seedrow .info { flex: 1; min-width: 0; }
+  .seedrow .nm { font-weight: bold; font-size: 14px; }
+  .seedrow .sub { font-size: 11px; opacity: .75; line-height: 1.4; }
+  .seedrow .cnt { font-weight: bold; font-size: 13px; }
+  .seedrow .btns { display: flex; flex-direction: column; gap: 4px; }
+  .sbtn { font-size: 11px; padding: 5px 8px; border-radius: 9px; }
+  .new { font-size: 9px; color: #fff; background: #e8682c; border-radius: 6px; padding: 1px 5px; vertical-align: middle; }
+  textarea, input[type=text] {
+    width: 100%; font: inherit; font-size: 16px; padding: 8px; border-radius: 10px;
+    border: 2px solid #b07a45; background: #fffaf2; color: #4a3626;
+  }
+  .row { display: flex; gap: 8px; margin-top: 8px; }
+  .row button { flex: 1; }
+  #visitBar { display: none; align-items: center; gap: 10px; }
+  #visitBar .vtext { flex: 1; font-size: 12px; line-height: 1.5; }
+  #visitBar .vtext b { font-size: 14px; }
+  body.visit #bar, body.visit #hint, body.visit #menu { display: none; }
+  body.visit #visitBar { display: flex; }
   #loading {
     position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
     font-size: 16px; font-weight: bold; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,.3);
@@ -76,13 +128,32 @@
   <div id="status">
     <span>⭐ <span id="cozy">0</span></span>
     <span>🌸 <span id="flowerNum">0</span></span>
+    <span>📖 <span id="zukanNum">0</span></span>
   </div>
-  <div id="fps">試作2<br>FPS --</div>
+  <div id="fps">試作3<br>FPS --</div>
 </div>
 
 <div id="toast" class="panel"></div>
 
+<div id="menu">
+  <button class="mbtn" id="btnBag">🎒<span>たね袋</span></button>
+  <button class="mbtn" id="btnShow">📷<span>見せる</span></button>
+  <button class="mbtn" id="btnRecv">📮<span>もらう</span></button>
+  <button class="mbtn" id="btnSet">⚙️<span>せってい</span></button>
+</div>
+
+<div id="modal" class="modal hidden">
+  <div class="sheet panel">
+    <div class="mhead"><span id="mtitle"></span><button id="mclose">✕</button></div>
+    <div id="mbody"></div>
+  </div>
+</div>
+
 <div id="bottom" class="panel">
+  <div id="visitBar">
+    <div class="vtext"><b id="visitOwner"></b><br>花をタップすると、その花の種を1つもらえるよ</div>
+    <button id="btnHome">じぶんの島へ</button>
+  </div>
   <div id="hint"></div>
   <div id="bar">
     <div class="slot sel" data-item="paw">🐾<div class="label">あるく</div></div>
@@ -792,49 +863,134 @@ function updateCat(dt, time) {
 }
 
 // =====================================================================
-// 持ち物・居心地
+// 持ち物・居心地・図鑑・作者名
 // =====================================================================
-const inv = { seed: 0, stone: 0, wood: 0 };
+const inv = { seeds: [], stone: 0, wood: 0 };   // seeds: [{ g: 遺伝子, n: 名前, b: 作った人, gen: 何代目, mine: 自分で作ったか }]
 let cozy = 0;
 let selected = 'paw';
+let selectedSeedKey = null;    // 植える種（遺伝子＋名前）
 let firstDig = true;
+const discovered = new Set();  // 咲かせたことのある品種（遺伝子）
+let author = '';               // 作者名（交換・花壇で表示）
+const digLog = [];             // 掘った場所（保存して、次に開いたときに同じ穴を掘り直す）
+
+// ほかの人の花壇を見に来ているとき
+const params = new URLSearchParams(location.search);
+let visitMode = false, visitOwner = '';
+const giftedFlowers = new Set();
+
+const seedKey = (s) => s.g + '|' + s.n;
+const seedAuthor = (s) => s.b || (s.mine ? (author || 'わたし') : '');
+
+// =====================================================================
+// 花の遺伝子（10文字）：色・花びらの数・形・八重・中心の色・大きさ・茎の長さ
+// =====================================================================
+const GENE_LEN = 10;
+const G = { h: 0, s: 1, l: 2, p: 3, sh: 4, ly: 5, ih: 6, ch: 7, sz: 8, st: 9 };
+const GENE_MAX = [36, 4, 4, 6, 4, 2, 36, 36, 4, 4];
+const B36 = '0123456789abcdefghijklmnopqrstuvwxyz';
+const encG = (arr) => arr.map(v => B36[v]).join('');
+const decG = (str) => str.split('').map(c => B36.indexOf(c));
+function validGenome(str) {
+  if (typeof str !== 'string' || str.length !== GENE_LEN) return false;
+  return decG(str).every((v, i) => v >= 0 && v < GENE_MAX[i]);
+}
+
+// 掘ると見つかる、もとの花（野生の花）
+const WILD = [
+  [33, 2, 2, 1, 0, 0, 33, 5, 1, 1],  // もも
+  [5, 3, 1, 1, 0, 0, 5, 2, 1, 1],    // きいろ
+  [27, 2, 2, 2, 0, 0, 27, 5, 1, 1],  // むらさき
+  [0, 0, 3, 2, 0, 0, 0, 5, 1, 1],    // しろ
+  [2, 3, 1, 1, 0, 0, 2, 5, 1, 1],    // だいだい
+];
+function makeSeed(g, gen = 0, extra = {}) {
+  return { g, n: extra.n || autoName(g), b: extra.b || '', gen, mine: !!extra.mine };
+}
+function wildSeed() {
+  const g = WILD[Math.floor(Math.random() * WILD.length)].slice();
+  return makeSeed(encG(g), 0);
+}
+
+function colorWord(a) {
+  if (a[G.s] === 0) return a[G.l] >= 2 ? 'しろ' : 'はい';
+  const h = a[G.h];
+  const w = (h <= 1 || h >= 35) ? 'あか' : h <= 4 ? 'だいだい' : h <= 6 ? 'きいろ' : h <= 15 ? 'みどり'
+    : h <= 19 ? 'みずいろ' : h <= 24 ? 'あお' : h <= 29 ? 'むらさき' : 'もも';
+  return (a[G.l] >= 3 ? 'うす' : '') + w;
+}
+const SHAPE_WORD = ['まる', 'ほそ', 'ひろ', 'ほし'];
+function autoName(g) {
+  const a = decG(g);
+  return (a[G.ly] ? 'やえ' : '') + colorWord(a) + SHAPE_WORD[a[G.sh]] + 'ざき';
+}
+function geneColor(h, s, l) {
+  return new THREE.Color().setHSL(h / 36, [0, 0.5, 0.7, 0.9][s], [0.6, 0.68, 0.76, 0.88][l]);
+}
+function petalColor(a) { return geneColor(a[G.h], a[G.s], a[G.l]); }
+function innerColor(a) { return geneColor(a[G.ih], Math.max(1, a[G.s]), Math.min(3, a[G.l] + 1)); }
+function centerColor(a) { return new THREE.Color().setHSL(a[G.ch] / 36, 0.85, 0.55); }
+
+// 2つの花から子どもの遺伝子を作る（ときどき突然変異）
+function breed(ga, gb) {
+  const a = decG(ga), b = decG(gb), c = [];
+  for (let i = 0; i < GENE_LEN; i++) c[i] = Math.random() < 0.5 ? a[i] : b[i];
+  if (Math.random() < 0.5) {          // 色をまぜる（色相は輪になっている）
+    let d = b[G.h] - a[G.h];
+    if (d > 18) d -= 36; if (d < -18) d += 36;
+    c[G.h] = (((a[G.h] + Math.round(d / 2)) % 36) + 36) % 36;
+  }
+  const muts = Math.random() < 0.3 ? (Math.random() < 0.3 ? 2 : 1) : 0;
+  for (let m = 0; m < muts; m++) {
+    const i = Math.floor(Math.random() * GENE_LEN);
+    c[i] = Math.floor(Math.random() * GENE_MAX[i]);
+  }
+  return encG(c);
+}
 
 function refreshUI() {
-  document.getElementById('nSeed').textContent = inv.seed;
+  document.getElementById('nSeed').textContent = inv.seeds.length;
   document.getElementById('nStone').textContent = inv.stone;
   document.getElementById('nWood').textContent = inv.wood;
   document.getElementById('cozy').textContent = cozy;
   document.getElementById('flowerNum').textContent = flowers.filter(f => f.bloomed).length;
-  if (selected === 'seed' && inv.seed <= 0) selectItem('paw');
+  document.getElementById('zukanNum').textContent = discovered.size;
+  if (selected === 'seed' && !inv.seeds.some(s => seedKey(s) === selectedSeedKey)) selected = 'paw';
   document.querySelectorAll('.slot').forEach(el => {
     el.classList.toggle('sel', el.dataset.item === selected);
-    if (el.dataset.item === 'seed') el.classList.toggle('disabled', inv.seed <= 0);
+    if (el.dataset.item === 'seed') el.classList.toggle('disabled', inv.seeds.length <= 0);
   });
-  document.getElementById('hint').textContent = selected === 'seed'
-    ? '👆 タップ：たねを植える　✌️ 2本指：回す・ズーム'
+  const sel = selected === 'seed' ? inv.seeds.find(s => seedKey(s) === selectedSeedKey) : null;
+  document.getElementById('hint').textContent = sel
+    ? `👆 タップ：「${sel.n}」を植える`
     : '👆 タップ：歩く　👇 長押し：掘る　✌️ 2本指：回す・ズーム';
 }
 function selectItem(item) {
-  if (item === 'seed' && inv.seed <= 0) { toast('🌱 たねは掘ると見つかるよ'); return; }
+  if (item === 'seed') {
+    if (selected === 'seed') { selected = 'paw'; refreshUI(); return; }
+    if (inv.seeds.length <= 0) { toast('🌱 たねは掘ると見つかるよ'); return; }
+    openSeedBag();
+    return;
+  }
   if (item === 'stone' || item === 'wood') { toast('🔨 つくる機能は、このあと作ります'); return; }
-  selected = (selected === item && item !== 'paw') ? 'paw' : item;
+  selected = 'paw';
   refreshUI();
 }
 document.querySelectorAll('.slot').forEach(el => el.addEventListener('click', () => selectItem(el.dataset.item)));
 
 let toastTimer = null;
-function toast(msg) {
+function toast(msg, ms = 1800) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
 
 // =====================================================================
 // 掘る
 // =====================================================================
-function carveSphere(cxv, cyv, czv, r) {
+function carveSphere(cxv, cyv, czv, r, rebuild = true) {
   const xmin = Math.max(1, Math.floor(cxv - r - 1)), xmax = Math.min(NX - 2, Math.ceil(cxv + r + 1));
   const ymin = Math.max(MIN_DIG_Y, Math.floor(cyv - r - 1)), ymax = Math.min(NY - 2, Math.ceil(cyv + r + 1));
   const zmin = Math.max(1, Math.floor(czv - r - 1)), zmax = Math.min(NZ - 2, Math.ceil(czv + r + 1));
@@ -847,7 +1003,7 @@ function carveSphere(cxv, cyv, czv, r) {
         const i = idx(x, y, z);
         if (carve < field[i]) { field[i] = Math.max(-4, carve); changed = true; }
       }
-  if (!changed) return false;
+  if (!changed || !rebuild) return changed;
   const c0x = Math.max(0, Math.floor((xmin - 2) / CS)), c1x = Math.min(CX - 1, Math.floor((xmax + 1) / CS));
   const c0y = Math.max(0, Math.floor((ymin - 2) / CS)), c1y = Math.min(CY - 1, Math.floor((ymax + 1) / CS));
   const c0z = Math.max(0, Math.floor((zmin - 2) / CS)), c1z = Math.min(CZ - 1, Math.floor((zmax + 1) / CS));
@@ -857,6 +1013,7 @@ function carveSphere(cxv, cyv, czv, r) {
   return true;
 }
 
+const r2 = (v) => Math.round(v * 100) / 100;
 function finishDig() {
   const p = cat.task.point;
   const gy = groundY(p.x, p.z);
@@ -868,13 +1025,14 @@ function finishDig() {
   const dug = carveSphere(vx, vy - 0.6, vz, DIG_R);
   cat.task = null; cat.state = 'idle';
   if (!dug) { toast('🪨 これ以上は かたくて掘れない'); return; }
+  digLog.push([r2(vx), r2(vy - 0.6), r2(vz)]);
 
   // 植えてある花は、掘ったあとの地面に合わせる
   for (const f of flowers) f.group.position.y = groundY(f.group.position.x, f.group.position.z);
 
   // 見つかる物
   const found = [];
-  if (firstDig || Math.random() < 0.45) { inv.seed++; found.push('🌱 たね'); firstDig = false; }
+  if (firstDig || Math.random() < 0.45) { inv.seeds.push(wildSeed()); found.push('🌱 たね'); firstDig = false; }
   if (depth > 4.5 && Math.random() < 0.7) { inv.stone++; found.push('🪨 いし'); }
   else if (depth > 2 && Math.random() < 0.25) { inv.stone++; found.push('🪨 いし'); }
   if (Math.random() < 0.1) { inv.wood++; found.push('🪵 ふるぎ'); }
@@ -884,76 +1042,135 @@ function finishDig() {
   } else {
     toast('…なにも なかった');
   }
+  markDirty();
   refreshUI();
 }
 
 // =====================================================================
-// 植える・花が咲く
+// 花：植える・育つ・咲く・掛け合わせ
 // =====================================================================
 const flowers = [];
-const FLOWER_COLORS = ['#ff8fb8', '#ffd84d', '#b48cff', '#ffffff', '#ff9a5c'];
-const matStem = M('#4f9a3a'), matLeaf = M('#6cbf4a'), matCenter = M('#f7c548');
-const GROW_TIME = 10; // 秒
+const matStem = M('#4f9a3a'), matLeaf = M('#6cbf4a');
+const GROW_TIME = 10;        // 秒
+const BREED_DIST = 1.4;      // この近さで咲いている花同士から種ができる
+const BREED_COOLDOWN = 25;   // 一度種ができたら、しばらく休む（秒）
 
-function makeFlower(colorHex) {
+const matCache = new Map();
+function lambert(color) {
+  const k = color.getHexString();
+  if (!matCache.has(k)) matCache.set(k, new THREE.MeshLambertMaterial({ color }));
+  return matCache.get(k);
+}
+const PETAL_GEO = [
+  (() => { const g = new THREE.SphereGeometry(0.1, 8, 6); g.scale(0.75, 0.28, 1.15); g.translate(0, 0, 0.12); return g; })(), // まる
+  (() => { const g = new THREE.SphereGeometry(0.1, 8, 6); g.scale(0.42, 0.25, 1.6); g.translate(0, 0, 0.16); return g; })(),  // ほそ
+  (() => { const g = new THREE.SphereGeometry(0.1, 8, 6); g.scale(1.05, 0.28, 0.95); g.translate(0, 0, 0.1); return g; })(),  // ひろ
+  (() => { const g = new THREE.ConeGeometry(0.075, 0.28, 6); g.rotateX(Math.PI / 2); g.scale(1, 0.4, 1); g.translate(0, 0, 0.15); return g; })(), // ほし
+];
+const STEM_H = [0.45, 0.6, 0.75, 0.9];
+const STEM_GEO = STEM_H.map(h => new THREE.CylinderGeometry(0.025, 0.035, h, 6));
+const LEAF_GEO = new THREE.SphereGeometry(0.09, 8, 6);
+const CENTER_GEO = new THREE.SphereGeometry(0.06, 10, 8);
+const SIZE = [0.8, 0.95, 1.1, 1.25];
+
+function makeFlower(g) {
+  const a = decG(g);
   const group = new THREE.Group();
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.6, 6), matStem);
-  stem.position.y = 0.3;
+  const stemH = STEM_H[a[G.st]];
+  const stem = new THREE.Mesh(STEM_GEO[a[G.st]], matStem);
+  stem.position.y = stemH / 2;
   const stemPivot = new THREE.Group(); stemPivot.add(stem);
   group.add(stemPivot);
-  const leaves = [];
   for (const s of [-1, 1]) {
-    const leaf = sph(0.09, matLeaf, 8, 6); leaf.scale.set(1.6, 0.3, 0.8);
-    leaf.position.set(0.1 * s, 0.14 + (s > 0 ? 0.08 : 0), 0); leaf.rotation.z = 0.5 * s;
-    stemPivot.add(leaf); leaves.push(leaf);
+    const leaf = new THREE.Mesh(LEAF_GEO, matLeaf); leaf.scale.set(1.6, 0.3, 0.8);
+    leaf.position.set(0.1 * s, stemH * 0.25 + (s > 0 ? 0.08 : 0), 0); leaf.rotation.z = 0.5 * s;
+    stemPivot.add(leaf);
   }
-  const head = new THREE.Group(); head.position.y = 0.62;
-  const petalMat = M(colorHex);
+  const head = new THREE.Group(); head.position.y = stemH;
   const petals = [];
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    const pivot = new THREE.Group(); pivot.rotation.y = a;
-    const petal = sph(0.1, petalMat, 8, 6); petal.scale.set(0.7, 0.28, 1.25); petal.position.z = 0.12;
-    pivot.add(petal);
-    head.add(pivot);
-    petals.push(pivot);
-  }
-  const center = sph(0.07, matCenter, 10, 8); center.scale.y = 0.6;
+  const n = a[G.p] + 4;
+  const ring = (mat, scale, offset, y) => {
+    for (let i = 0; i < n; i++) {
+      const pivot = new THREE.Group(); pivot.rotation.y = offset + (i / n) * Math.PI * 2;
+      const m = new THREE.Mesh(PETAL_GEO[a[G.sh]], mat); m.scale.setScalar(scale); m.position.y = y;
+      pivot.add(m); head.add(pivot); petals.push(pivot);
+    }
+  };
+  ring(lambert(petalColor(a)), 1, 0, 0);
+  if (a[G.ly]) ring(lambert(innerColor(a)), 0.62, Math.PI / n, 0.025);   // 八重
+  const center = new THREE.Mesh(CENTER_GEO, lambert(centerColor(a))); center.scale.y = 0.6; center.position.y = 0.02;
   head.add(center);
   group.add(head);
-  return { group, stemPivot, head, petals };
+  group.scale.setScalar(SIZE[a[G.sz]]);
+  return { group, stemPivot, head, petals, stemH };
+}
+
+function plantFlower(seedObj, x, z, age = 0) {
+  const f = makeFlower(seedObj.g);
+  f.group.position.set(x, groundY(x, z), z);
+  f.group.rotation.y = Math.random() * Math.PI * 2;
+  scene.add(f.group);
+  const rec = { ...f, seed: { ...seedObj }, age, bloomed: age >= GROW_TIME, breedCd: 0 };
+  flowers.push(rec);
+  return rec;
 }
 
 function finishPlant() {
   const p = cat.task.point;
   cat.task = null; cat.state = 'idle';
-  if (inv.seed <= 0) { refreshUI(); return; }
+  const i = inv.seeds.findIndex(s => seedKey(s) === selectedSeedKey);
+  if (i < 0) { refreshUI(); return; }
   for (const f of flowers) {
     if (Math.hypot(f.group.position.x - p.x, f.group.position.z - p.z) < 0.45) {
       toast('🌼 ここには もう植えてあるよ');
       return;
     }
   }
-  inv.seed--;
-  const color = FLOWER_COLORS[Math.floor(Math.random() * FLOWER_COLORS.length)];
-  const f = makeFlower(color);
-  f.group.position.set(p.x, groundY(p.x, p.z), p.z);
-  f.group.rotation.y = Math.random() * Math.PI * 2;
-  scene.add(f.group);
-  flowers.push({ ...f, age: 0, bloomed: false });
+  const [seedObj] = inv.seeds.splice(i, 1);
+  const f = plantFlower(seedObj, p.x, p.z, 0);
   spawnDust(f.group.position, 8, 0x8a5d36, 0.5);
-  toast('🌱 たねを植えた！');
+  toast(`🌱「${seedObj.n}」を植えた！`);
+  markDirty();
   refreshUI();
+}
+
+let breedTimer = 0;
+function tryBreed(dt) {
+  if (visitMode) return;
+  breedTimer += dt;
+  if (breedTimer < 3) return;
+  breedTimer = 0;
+  const open = flowers.filter(f => f.bloomed && f.breedCd <= 0);
+  for (let i = 0; i < open.length; i++) {
+    for (let j = i + 1; j < open.length; j++) {
+      const A = open[i], B = open[j];
+      const d = Math.hypot(A.group.position.x - B.group.position.x, A.group.position.z - B.group.position.z);
+      if (d > BREED_DIST || Math.random() > 0.2) continue;
+      const g = breed(A.seed.g, B.seed.g);
+      const gen = Math.max(A.seed.gen || 0, B.seed.gen || 0) + 1;
+      const isNew = !discovered.has(g) && g !== A.seed.g && g !== B.seed.g;
+      const child = makeSeed(g, gen, { mine: isNew, n: isNew ? null : (g === A.seed.g ? A.seed.n : g === B.seed.g ? B.seed.n : null), b: isNew ? '' : (g === A.seed.g ? A.seed.b : g === B.seed.g ? B.seed.b : '') });
+      inv.seeds.push(child);
+      A.breedCd = B.breedCd = BREED_COOLDOWN;
+      const mid = new THREE.Vector3((A.group.position.x + B.group.position.x) / 2, Math.max(A.group.position.y, B.group.position.y) + 0.6, (A.group.position.z + B.group.position.z) / 2);
+      spawnDust(mid, 18, 0xfff3a0, 1.1);
+      toast(isNew ? `✨ 見たことのない種ができた！（${child.n}）` : `🌼「${A.seed.n}」と「${B.seed.n}」から種ができた！`, 2600);
+      markDirty();
+      refreshUI();
+      return;
+    }
+  }
 }
 
 function updateFlowers(dt, time) {
   for (const f of flowers) {
     f.age += dt;
+    if (f.breedCd > 0) f.breedCd -= dt;
     const t = Math.min(1, f.age / GROW_TIME);
     // 芽 → のびる → つぼみ → ひらく
     const grow = smooth(Math.min(1, t / 0.6));
     f.stemPivot.scale.set(1, Math.max(0.05, grow), 1);
-    f.head.position.y = 0.62 * Math.max(0.05, grow);
+    f.head.position.y = f.stemH * Math.max(0.05, grow);
     const bud = smooth(Math.min(1, Math.max(0, (t - 0.45) / 0.25)));
     f.head.scale.setScalar(Math.max(0.001, bud));
     const open = smooth(Math.min(1, Math.max(0, (t - 0.75) / 0.25)));
@@ -962,13 +1179,326 @@ function updateFlowers(dt, time) {
     f.group.rotation.z = Math.sin(time * 1.5 + f.group.position.x) * 0.04;
     if (t >= 1 && !f.bloomed) {
       f.bloomed = true;
+      if (visitMode) continue;
       cozy += 1;
       spawnDust(f.head.getWorldPosition(new THREE.Vector3()), 14, 0xfff3a0, 0.9);
-      toast('🌸 花が咲いた！ ⭐+1');
+      if (!discovered.has(f.seed.g)) {
+        discovered.add(f.seed.g);
+        toast(`📖 はじめて咲いた！「${f.seed.n}」 ⭐+1`, 2400);
+      } else {
+        toast('🌸 花が咲いた！ ⭐+1');
+      }
+      markDirty();
       refreshUI();
     }
   }
+  tryBreed(dt);
 }
+
+// =====================================================================
+// 保存（このスマホの中に保存。ほかの端末には引きつがれない）
+// =====================================================================
+const SAVE_KEY = 'nekoSumika.save.v1';
+const INBOX_KEY = 'nekoSumika.inbox.v1';   // 花壇を見に行ってもらった種（自分の島にもどったら受け取る）
+let dirty = false, saveTimer = 0;
+function markDirty() { dirty = true; }
+function saveGame() {
+  if (visitMode) return;
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      v: 1, t: seed, digs: digLog,
+      flowers: flowers.map(f => ({ x: r2(f.group.position.x), z: r2(f.group.position.z), s: f.seed, age: Math.min(f.age, GROW_TIME) })),
+      inv, cozy, disc: [...discovered], author, firstDig,
+      cat: [r2(cat.pos.x), r2(cat.pos.z)],
+    }));
+    dirty = false;
+  } catch (e) { console.warn('保存できませんでした', e); }
+}
+function loadSave() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    return s && s.v === 1 ? s : null;
+  } catch (e) { return null; }
+}
+function pushInbox(seedObj) {
+  try {
+    const box = JSON.parse(localStorage.getItem(INBOX_KEY) || '[]');
+    box.push(seedObj);
+    localStorage.setItem(INBOX_KEY, JSON.stringify(box));
+  } catch (e) { console.warn(e); }
+}
+function takeInbox() {
+  try {
+    const box = JSON.parse(localStorage.getItem(INBOX_KEY) || '[]');
+    localStorage.removeItem(INBOX_KEY);
+    return Array.isArray(box) ? box : [];
+  } catch (e) { return []; }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) saveGame(); });
+window.addEventListener('pagehide', () => { if (dirty) saveGame(); });
+
+// =====================================================================
+// 交換コード（種・花壇）
+// =====================================================================
+function bytesToB64url(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64urlToBytes(s) {
+  s = s.replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  const bin = atob(s);
+  return Uint8Array.from(bin, c => c.charCodeAt(0));
+}
+const textToB64url = (t) => bytesToB64url(new TextEncoder().encode(t));
+const b64urlToText = (s) => new TextDecoder().decode(b64urlToBytes(s));
+const baseUrl = () => location.origin + location.pathname;
+const clip = (str, n) => String(str || '').slice(0, n);
+
+function seedToCode(s) {
+  return textToB64url(JSON.stringify([1, s.g, s.n, seedAuthor(s), s.gen || 0]));
+}
+function codeToSeed(code) {
+  const a = JSON.parse(b64urlToText(code));
+  if (!Array.isArray(a) || a[0] !== 1 || !validGenome(a[1])) throw new Error('bad seed');
+  return makeSeed(a[1], Number(a[4]) || 0, { n: clip(a[2], 20) || autoName(a[1]), b: clip(a[3], 12) });
+}
+async function packGarden(obj) {
+  const json = JSON.stringify(obj);
+  if (window.CompressionStream) {
+    const stream = new Blob([json]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    const buf = await new Response(stream).arrayBuffer();
+    return 'z' + bytesToB64url(new Uint8Array(buf));
+  }
+  return 'j' + textToB64url(json);
+}
+async function unpackGarden(code) {
+  if (code[0] === 'z') {
+    const stream = new Blob([b64urlToBytes(code.slice(1))]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return JSON.parse(await new Response(stream).text());
+  }
+  if (code[0] === 'j') return JSON.parse(b64urlToText(code.slice(1)));
+  throw new Error('bad garden');
+}
+async function gardenUrl() {
+  const f = flowers.filter(x => x.bloomed).map(x => [Math.round(x.group.position.x * 20), Math.round(x.group.position.z * 20), x.seed.g, x.seed.n, seedAuthor(x.seed)]);
+  const code = await packGarden({ v: 1, t: seed, a: author, f });
+  return baseUrl() + '?garden=' + code;
+}
+
+async function shareLink(title, text, url) {
+  if (navigator.share) {
+    try { await navigator.share({ title, text, url }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(url); toast('📋 リンクをコピーしたよ。LINEなどに貼ってね'); return; }
+  catch (e) { /* 下でコピー用の欄を出す */ }
+  openModal('📋 このリンクを送ってね', `<textarea rows="4" readonly onclick="this.select()">${url}</textarea>`);
+}
+
+// 花壇の写真（空の色をしいて、名前を入れる）
+function sharePhoto() {
+  renderer.render(scene, camera);
+  const w = canvas.width, h = canvas.height;
+  const c2 = document.createElement('canvas'); c2.width = w; c2.height = h;
+  const x = c2.getContext('2d');
+  const gr = x.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0, '#5fb4f5'); gr.addColorStop(0.45, '#9fd6ff'); gr.addColorStop(1, '#dff2ff');
+  x.fillStyle = gr; x.fillRect(0, 0, w, h);
+  x.drawImage(canvas, 0, 0);
+  const label = `🐾 ${author || 'わたし'}の花壇　🌸${flowers.filter(f => f.bloomed).length}　📖${discovered.size}`;
+  const fs = Math.round(w / 22);
+  x.font = `bold ${fs}px sans-serif`;
+  x.fillStyle = 'rgba(255,248,235,0.9)';
+  x.fillRect(0, h - fs * 2.2, w, fs * 2.2);
+  x.fillStyle = '#4a3626'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(label, w / 2, h - fs * 1.1);
+  c2.toBlob(async (blob) => {
+    if (!blob) return;
+    const file = new File([blob], 'neko-kadan.png', { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'ねこの住処 花壇' }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'neko-kadan.png'; a.click();
+    toast('📷 写真を保存したよ');
+  }, 'image/png');
+}
+
+// =====================================================================
+// 画面（たね袋・花壇を見せる・もらう・せってい）
+// =====================================================================
+const modal = document.getElementById('modal');
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function openModal(title, html) {
+  document.getElementById('mtitle').textContent = title;
+  document.getElementById('mbody').innerHTML = html;
+  modal.classList.remove('hidden');
+}
+function closeModal() { modal.classList.add('hidden'); }
+document.getElementById('mclose').addEventListener('click', closeModal);
+modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+
+function swatchHtml(g) {
+  const a = decG(g);
+  const pc = '#' + petalColor(a).getHexString();
+  const ic = '#' + innerColor(a).getHexString();
+  const cc = '#' + centerColor(a).getHexString();
+  const ring = a[G.ly] ? `box-shadow: inset 0 0 0 9px ${ic}, inset 0 0 0 2px rgba(0,0,0,.08);` : '';
+  return `<div class="sw" style="background:${pc};${ring}"><i style="background:${cc}"></i></div>`;
+}
+const SHAPE_LABEL = ['まる', 'ほそ', 'ひろ', 'ほし'];
+function seedDesc(s) {
+  const a = decG(s.g);
+  const by = seedAuthor(s);
+  return `花びら${a[G.p] + 4}まい・${SHAPE_LABEL[a[G.sh]]}${a[G.ly] ? '・八重' : ''}${by ? '　作：' + esc(by) : ''}${s.gen ? '　' + s.gen + '代目' : ''}`;
+}
+
+function groupedSeeds() {
+  const map = new Map();
+  for (const s of inv.seeds) {
+    const k = seedKey(s);
+    if (!map.has(k)) map.set(k, { s, count: 0 });
+    map.get(k).count++;
+  }
+  return [...map.entries()];
+}
+
+function openSeedBag() {
+  const list = groupedSeeds();
+  if (!list.length) {
+    openModal('🎒 たね袋', '<p class="note">まだ種がないよ。長押しで掘ると見つかるよ。<br>咲いた花を2つ近くに植えると、新しい種ができることもあるよ。</p>');
+    return;
+  }
+  const rows = list.map(([k, { s, count }], i) => `
+    <div class="seedrow">
+      ${swatchHtml(s.g)}
+      <div class="info"><div class="nm">${esc(s.n)} ${discovered.has(s.g) ? '' : '<span class="new">NEW</span>'}</div><div class="sub">${seedDesc(s)}</div></div>
+      <div class="cnt">×${count}</div>
+      <div class="btns">
+        <button class="sbtn" data-act="plant" data-i="${i}">うえる</button>
+        <button class="sbtn" data-act="give" data-i="${i}">わたす</button>
+        ${s.mine ? `<button class="sbtn" data-act="name" data-i="${i}">なまえ</button>` : ''}
+      </div>
+    </div>`).join('');
+  openModal('🎒 たね袋', `<p class="note">花を2つ近くに咲かせると、まざった種ができるよ。「わたす」で友だちに送れるよ。</p>${rows}`);
+  document.querySelectorAll('#mbody [data-act]').forEach(btn => btn.addEventListener('click', () => {
+    const [k, { s }] = list[Number(btn.dataset.i)];
+    if (btn.dataset.act === 'plant') {
+      selected = 'seed'; selectedSeedKey = k; closeModal(); refreshUI();
+      toast(`🌱「${s.n}」を植える場所をタップしてね`);
+    } else if (btn.dataset.act === 'give') {
+      giveSeed(s);
+    } else if (btn.dataset.act === 'name') {
+      renameSeed(s);
+    }
+  }));
+}
+
+function needAuthor(next) {
+  if (author) { next(); return; }
+  openModal('✏️ あなたの名前', `
+    <p class="note">種や花壇といっしょに表示される名前だよ（12文字まで）。</p>
+    <input type="text" id="authorIn" maxlength="12" placeholder="例：ひとみ">
+    <div class="row"><button id="authorOk">きめた</button></div>`);
+  const inp = document.getElementById('authorIn');
+  setTimeout(() => inp.focus(), 50);
+  document.getElementById('authorOk').addEventListener('click', () => {
+    author = clip(inp.value.trim(), 12) || 'ななしさん';
+    markDirty(); saveGame();
+    next();
+  });
+}
+
+function giveSeed(s) {
+  needAuthor(() => {
+    const url = baseUrl() + '?seed=' + seedToCode(s);
+    closeModal();
+    shareLink('ねこの住処 種のおすそわけ', `🌱「${s.n}」の種をどうぞ！（${author}より）`, url);
+  });
+}
+
+function renameSeed(s) {
+  openModal('✏️ 品種の名前', `
+    <p class="note">あなたが作った品種だよ。すきな名前をつけてね（20文字まで）。</p>
+    <input type="text" id="seedNameIn" maxlength="20" value="${esc(s.n)}">
+    <div class="row"><button id="seedNameOk">きめた</button></div>`);
+  document.getElementById('seedNameOk').addEventListener('click', () => {
+    const name = clip(document.getElementById('seedNameIn').value.trim(), 20);
+    if (name) {
+      const oldKey = seedKey(s);
+      for (const x of inv.seeds) if (seedKey(x) === oldKey) x.n = name;
+      for (const f of flowers) if (f.seed.g === s.g && f.seed.mine) f.seed.n = name;
+      if (selectedSeedKey === oldKey) selectedSeedKey = s.g + '|' + name;
+      markDirty(); refreshUI();
+    }
+    openSeedBag();
+  });
+}
+
+function openGardenShare() {
+  const n = flowers.filter(f => f.bloomed).length;
+  openModal('📷 花壇を見せる', `
+    <p class="note">咲いている花：${n}本　見つけた品種：${discovered.size}種類</p>
+    <div class="row"><button id="shPhoto">📷 写真をおくる</button></div>
+    <div class="row"><button id="shLink">🔗 花壇に招待する</button></div>
+    <p class="note">招待リンクを開いた人は、あなたの花壇を歩いて見られるよ。花をタップすると、その花の種を1つもらえるよ。</p>`);
+  document.getElementById('shPhoto').addEventListener('click', () => { closeModal(); setTimeout(sharePhoto, 100); });
+  document.getElementById('shLink').addEventListener('click', () => {
+    if (!n) { toast('🌱 まずは花を咲かせよう'); return; }
+    needAuthor(async () => {
+      closeModal();
+      const url = await gardenUrl();
+      shareLink('ねこの住処 花壇へようこそ', `🌸 ${author}の花壇に遊びに来てね！`, url);
+    });
+  });
+}
+
+function openReceive() {
+  openModal('📮 もらう', `
+    <p class="note">友だちから届いた「種」や「花壇」のリンクを貼ってね。</p>
+    <textarea id="recvIn" rows="3" placeholder="https://…?seed=… または ?garden=…"></textarea>
+    <div class="row"><button id="recvOk">うけとる</button></div>`);
+  document.getElementById('recvOk').addEventListener('click', () => {
+    const text = document.getElementById('recvIn').value.trim();
+    const mSeed = text.match(/[?&]seed=([A-Za-z0-9_-]+)/);
+    const mGarden = text.match(/[?&]garden=([A-Za-z0-9_-]+)/);
+    if (mGarden) { location.href = baseUrl() + '?garden=' + mGarden[1]; return; }
+    const code = mSeed ? mSeed[1] : (/^[A-Za-z0-9_-]{10,}$/.test(text) ? text : null);
+    if (!code) { toast('🤔 リンクが読めなかったよ'); return; }
+    try {
+      const s = codeToSeed(code);
+      inv.seeds.push(s); markDirty(); saveGame(); refreshUI(); closeModal();
+      toast(`🎁 ${s.b ? s.b + 'さんから' : ''}「${s.n}」の種をもらった！`, 2600);
+    } catch (e) { toast('🤔 リンクが読めなかったよ'); }
+  });
+}
+
+function openSettings() {
+  openModal('⚙️ せってい', `
+    <p class="note">名前</p>
+    <input type="text" id="setName" maxlength="12" value="${esc(author)}" placeholder="例：ひとみ">
+    <div class="row"><button id="setNameOk">名前をきめる</button></div>
+    <p class="note" style="margin-top:14px">島は、このスマホ（ブラウザ）の中に自動で保存されているよ。</p>
+    <div class="row"><button id="resetBtn" class="danger">島をつくりなおす</button></div>`);
+  document.getElementById('setNameOk').addEventListener('click', () => {
+    author = clip(document.getElementById('setName').value.trim(), 12);
+    markDirty(); saveGame(); closeModal(); toast('✏️ 名前をきめたよ');
+  });
+  const rb = document.getElementById('resetBtn');
+  rb.addEventListener('click', () => {
+    if (rb.dataset.sure !== '1') { rb.dataset.sure = '1'; rb.textContent = 'ほんとうに？（花も種も消えます）'; return; }
+    try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* なし */ }
+    location.href = baseUrl();
+  });
+}
+
+document.getElementById('btnBag').addEventListener('click', openSeedBag);
+document.getElementById('btnShow').addEventListener('click', openGardenShare);
+document.getElementById('btnRecv').addEventListener('click', openReceive);
+document.getElementById('btnSet').addEventListener('click', openSettings);
+document.getElementById('btnHome').addEventListener('click', () => { location.href = baseUrl(); });
 
 // =====================================================================
 // つぶ（土ぼこり・きらきら）
@@ -1053,6 +1583,28 @@ function pickGround(clientX, clientY) {
 function onTap(x, y) {
   const p = pickGround(x, y);
   if (!p) return;
+  if (visitMode) {
+    // ほかの人の花壇：花の近くをタップすると、その花の種を1つもらえる
+    let best = null, bd = 0.7;
+    flowers.forEach((f, i) => {
+      const d = Math.hypot(f.group.position.x - p.x, f.group.position.z - p.z);
+      if (d < bd) { bd = d; best = i; }
+    });
+    if (best !== null) {
+      const f = flowers[best];
+      if (giftedFlowers.has(best)) {
+        toast(`🌸「${f.seed.n}」の種は もうもらったよ`);
+      } else {
+        giftedFlowers.add(best);
+        pushInbox({ ...f.seed, mine: false });
+        spawnDust(f.head.getWorldPosition(new THREE.Vector3()), 14, 0xfff3a0, 0.9);
+        toast(`🎁「${f.seed.n}」の種をもらった！（自分の島に持ち帰れるよ）`, 2600);
+      }
+    }
+    spawnMarker(p, 0xffffff);
+    setTask('walk', p);
+    return;
+  }
   if (selected === 'seed') {
     spawnMarker(p, 0x6cbf4a);
     setTask('plant', p);
@@ -1062,6 +1614,7 @@ function onTap(x, y) {
   }
 }
 function onLongPress(x, y) {
+  if (visitMode) { toast('🐾 ここは見るだけ。掘れないよ'); return; }
   const p = pickGround(x, y);
   if (!p) return;
   spawnMarker(p, 0xc47a3a);
@@ -1124,7 +1677,7 @@ function updateFps(now) {
   if (now - fpsTime >= 500) {
     const fps = Math.round(frames * 1000 / (now - fpsTime));
     frames = 0; fpsTime = now;
-    fpsEl.innerHTML = `試作2<br>FPS ${fps}`;
+    fpsEl.innerHTML = `試作3<br>FPS ${fps}`;
   }
 }
 
@@ -1139,39 +1692,103 @@ window.addEventListener('resize', onResize);
 onResize();
 
 // =====================================================================
-// 開始
+// 開始：自分の島（保存から復元）か、ほかの人の花壇か
 // =====================================================================
-generateField();
-rebuildAll();
-cat.pos.set(0, 0, 0);
-cat.pos.y = groundY(0, 0);
-controls.target.set(cat.pos.x, cat.pos.y + 0.6, cat.pos.z);
-camera.position.set(cat.pos.x, cat.pos.y + 3.2, cat.pos.z + 5.2);
-controls.update();
-refreshUI();
-if (CAT_MODE === 'sprite') loadKittenSprite();
-else loadKittenGlb();
-document.getElementById('loading').remove();
-setTimeout(() => toast('👇 長押しで 掘ってみよう'), 600);
+async function startGame() {
+  const gardenCode = params.get('garden');
+  const seedCode = params.get('seed');
+  let visitData = null;
+  if (gardenCode) {
+    try { visitData = await unpackGarden(gardenCode); } catch (e) { console.warn(e); toast('🤔 花壇のリンクが読めなかったよ'); }
+  }
 
-let last = performance.now();
-renderer.setAnimationLoop(() => {
-  const now = performance.now();
-  const dt = Math.min(0.05, (now - last) / 1000);
-  last = now;
-  const time = now / 1000;
-  updateCat(dt, time);
-  updateFlowers(dt, time);
-  updateDust(dt);
-  updateMarkers(dt);
-  updateCamera(dt);
+  if (visitData && visitData.v === 1) {
+    // ----- ほかの人の花壇を見に来た -----
+    visitMode = true;
+    visitOwner = clip(visitData.a, 12) || 'だれか';
+    seed = Number(visitData.t) || 1;
+    generateField();
+    rebuildAll();
+    for (const it of (visitData.f || []).slice(0, 200)) {
+      if (!Array.isArray(it) || !validGenome(it[2])) continue;
+      const s = makeSeed(it[2], 0, { n: clip(it[3], 20) || autoName(it[2]), b: clip(it[4], 12) });
+      plantFlower(s, Number(it[0]) / 20, Number(it[1]) / 20, GROW_TIME);
+    }
+    document.body.classList.add('visit');
+    document.getElementById('visitOwner').textContent = `🌷 ${visitOwner}さんの花壇`;
+    cat.pos.set(0, 0, 0);
+  } else {
+    // ----- 自分の島 -----
+    const save = loadSave();
+    if (save) {
+      seed = save.t;
+      generateField();
+      for (const d of save.digs || []) { carveSphere(d[0], d[1], d[2], DIG_R, false); digLog.push(d); }
+      rebuildAll();
+      Object.assign(inv, { seeds: save.inv?.seeds || [], stone: save.inv?.stone || 0, wood: save.inv?.wood || 0 });
+      cozy = save.cozy || 0;
+      (save.disc || []).forEach(g => discovered.add(g));
+      author = save.author || '';
+      firstDig = save.firstDig !== false && !(save.digs || []).length;
+      for (const f of save.flowers || []) if (f.s && validGenome(f.s.g)) plantFlower(f.s, f.x, f.z, f.age || 0);
+      if (Array.isArray(save.cat)) cat.pos.set(save.cat[0], 0, save.cat[1]);
+    } else {
+      generateField();
+      rebuildAll();
+      cat.pos.set(0, 0, 0);
+    }
+    // 花壇でもらってきた種
+    const gifts = takeInbox().filter(s => s && validGenome(s.g));
+    gifts.forEach(s => inv.seeds.push(makeSeed(s.g, s.gen || 0, { n: clip(s.n, 20), b: clip(s.b, 12) })));
+    // リンクでもらった種
+    let gotFromLink = null;
+    if (seedCode) {
+      try { gotFromLink = codeToSeed(seedCode); inv.seeds.push(gotFromLink); } catch (e) { toast('🤔 種のリンクが読めなかったよ'); }
+    }
+    if (seedCode || gardenCode) history.replaceState(null, '', baseUrl());
+    if (gifts.length || gotFromLink) markDirty();
+    setTimeout(() => {
+      if (gotFromLink) toast(`🎁 ${gotFromLink.b ? gotFromLink.b + 'さんから' : ''}「${gotFromLink.n}」の種をもらった！`, 2800);
+      else if (gifts.length) toast(`🎁 花壇でもらった種 ${gifts.length}こ を持ち帰ったよ`, 2600);
+      else if (save) toast('🐾 おかえり！');
+      else toast('👇 長押しで 掘ってみよう');
+    }, 700);
+    if (dirty) saveGame();
+  }
+
+  cat.pos.y = groundY(cat.pos.x, cat.pos.z);
+  controls.target.set(cat.pos.x, cat.pos.y + 0.6, cat.pos.z);
+  camera.position.set(cat.pos.x, cat.pos.y + 3.2, cat.pos.z + 5.2);
   controls.update();
-  renderer.render(scene, camera);
-  updateFps(now);
-});
+  refreshUI();
+  if (CAT_MODE === 'sprite') loadKittenSprite();
+  else loadKittenGlb();
+  document.getElementById('loading').remove();
+
+  let last = performance.now();
+  renderer.setAnimationLoop(() => {
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const time = now / 1000;
+    const wasBusy = cat.state !== 'idle';
+    updateCat(dt, time);
+    if (wasBusy && cat.state === 'idle') markDirty();
+    updateFlowers(dt, time);
+    updateDust(dt);
+    updateMarkers(dt);
+    updateCamera(dt);
+    controls.update();
+    renderer.render(scene, camera);
+    updateFps(now);
+    saveTimer += dt;
+    if (dirty && saveTimer > 2) { saveTimer = 0; saveGame(); }
+  });
+}
+startGame();
 
 // 確認用（自動テストで使う）
-window.__game = { cat, inv, flowers, setTask, selectItem, get cozy() { return cozy; } };
+window.__game = { screenOf: (v) => { const q = new THREE.Vector3(v[0], v[1], v[2]).project(camera); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; }, cat, inv, flowers, setTask, selectItem, breed, seedToCode, codeToSeed, gardenUrl, saveGame, plantFlower, makeSeed, discovered, get cozy() { return cozy; }, get visitMode() { return visitMode; } };
 </script>
 </body>
 </html>
