@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#8fd0ff">
+<title>ねこの住処づくり 試作1：地形と穴掘り</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: linear-gradient(#5fb4f5 0%, #9fd6ff 45%, #dff2ff 100%);
+    font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Meiryo", sans-serif;
+    color: #4a3626; user-select: none; -webkit-user-select: none;
+  }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+  .panel {
+    background: rgba(255, 248, 235, 0.92);
+    border: 3px solid #b07a45; border-radius: 16px;
+    box-shadow: 0 3px 0 #7a5230, 0 6px 12px rgba(0,0,0,.18);
+  }
+  #top {
+    position: fixed; left: 10px; right: 10px;
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+    padding: 8px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    font-size: 13px; pointer-events: none;
+  }
+  #top .title { font-weight: bold; font-size: 14px; }
+  #stats { font-variant-numeric: tabular-nums; text-align: right; line-height: 1.35; }
+  #stats .bad { color: #c0392b; font-weight: bold; }
+  #stats .good { color: #2e8b3d; font-weight: bold; }
+  #bottom {
+    position: fixed; left: 10px; right: 10px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+    padding: 10px 12px; display: flex; align-items: center; gap: 10px;
+  }
+  #hint { flex: 1; font-size: 12px; line-height: 1.5; }
+  button {
+    font: inherit; font-weight: bold; font-size: 14px; color: #fff;
+    background: linear-gradient(#d39a5c, #a96f3b);
+    border: 2px solid #7a5230; border-radius: 12px; padding: 10px 14px;
+    box-shadow: 0 3px 0 #6b4526; touch-action: manipulation;
+  }
+  button:active { transform: translateY(2px); box-shadow: 0 1px 0 #6b4526; }
+  #loading {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 16px; font-weight: bold; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,.3);
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="loading">じめんを つくっています…</div>
+
+<div id="top" class="panel">
+  <div class="title">🐾 試作1：地形と穴掘り</div>
+  <div id="stats">FPS --<br>三角形 --</div>
+</div>
+
+<div id="bottom" class="panel">
+  <div id="hint">👆 タップ：掘る<br>✌️ 2本指：回す・ズーム</div>
+  <button id="reset">もとにもどす</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ===== 世界の大きさ =====
+// 見えない細かいマス（ボクセル）に「土の濃さ」を持たせ、そこから滑らかな表面を作る
+const NX = 64, NY = 32, NZ = 64;   // マスの数
+const S = 0.5;                     // 1マスの大きさ（ワールド単位）
+const CS = 16;                     // チャンク（作り直す単位）の大きさ
+const DIG_R = 2.3;                 // 掘る穴の半径（マス）
+const MIN_DIG_Y = 3;               // これより下は掘れない（底）
+
+const field = new Float32Array(NX * NY * NZ); // 正＝土、負＝空気
+const surfaceH = new Float32Array(NX * NZ);   // 最初の地面の高さ（色分け用）
+const idx = (x, y, z) => x + NX * (y + NY * z);
+
+// ===== なだらかな地形を作る（値ノイズ） =====
+function hash2(x, z, seed) {
+  let h = (x * 374761393 + z * 668265263 + seed * 2147483647) | 0;
+  h = (h ^ (h >>> 13)) * 1274126177 | 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+function smooth(t) { return t * t * (3 - 2 * t); }
+function valueNoise(x, z, seed) {
+  const xi = Math.floor(x), zi = Math.floor(z);
+  const xf = smooth(x - xi), zf = smooth(z - zi);
+  const a = hash2(xi, zi, seed), b = hash2(xi + 1, zi, seed);
+  const c = hash2(xi, zi + 1, seed), d = hash2(xi + 1, zi + 1, seed);
+  return (a + (b - a) * xf) + ((c + (d - c) * xf) - (a + (b - a) * xf)) * zf;
+}
+function terrainHeight(x, z, seed) {
+  let h = 0, amp = 1, freq = 1 / 22, total = 0;
+  for (let o = 0; o < 3; o++) {
+    h += valueNoise(x * freq, z * freq, seed + o * 17) * amp;
+    total += amp; amp *= 0.45; freq *= 2.1;
+  }
+  h /= total;                 // 0〜1
+  return 12 + h * 10;         // 高さ12〜22マスのなだらかな丘
+}
+
+let seed = Math.floor(Math.random() * 100000);
+
+function generateField() {
+  for (let z = 0; z < NZ; z++) {
+    for (let x = 0; x < NX; x++) {
+      surfaceH[x + NX * z] = terrainHeight(x, z, seed);
+    }
+  }
+  for (let z = 0; z < NZ; z++) {
+    for (let y = 0; y < NY; y++) {
+      for (let x = 0; x < NX; x++) {
+        let d = surfaceH[x + NX * z] - y;
+        // 外枠は空気にして、箱庭（島）のように閉じる
+        if (x === 0 || z === 0 || x === NX - 1 || z === NZ - 1 || y === 0 || y === NY - 1) d = -1;
+        field[idx(x, y, z)] = Math.max(-4, Math.min(4, d));
+      }
+    }
+  }
+}
+
+// ===== 色 =====
+const COL_GRASS_A = new THREE.Color('#7cc24a');
+const COL_GRASS_B = new THREE.Color('#5fa83a');
+const COL_DIRT_A  = new THREE.Color('#9a6b42');
+const COL_DIRT_B  = new THREE.Color('#7d5432');
+const COL_STONE_A = new THREE.Color('#9a958c');
+const COL_STONE_B = new THREE.Color('#7f7a72');
+const tmpCol = new THREE.Color();
+
+function colorAt(vx, vy, vz, ny) {
+  const sx = Math.min(NX - 1, Math.max(0, Math.round(vx)));
+  const sz = Math.min(NZ - 1, Math.max(0, Math.round(vz)));
+  const depth = surfaceH[sx + NX * sz] - vy;
+  const n = valueNoise(vx * 0.35, vz * 0.35 + vy * 0.2, 99);
+  if (depth < 1.3 && ny > 0.5) {
+    tmpCol.copy(COL_GRASS_A).lerp(COL_GRASS_B, n);
+  } else if (depth < 6) {
+    tmpCol.copy(COL_DIRT_A).lerp(COL_DIRT_B, n);
+  } else {
+    tmpCol.copy(COL_STONE_A).lerp(COL_STONE_B, n);
+  }
+  return tmpCol;
+}
+
+// ===== 表面づくり（サーフェスネッツ法） =====
+// 各マスの8つの角で、土と空気が入れかわる所に頂点を1つ置き、となりの頂点同士を四角でつなぐ
+const CORNERS = [];
+for (let i = 0; i < 8; i++) CORNERS.push([i & 1, (i >> 1) & 1, (i >> 2) & 1]);
+const EDGES = [
+  [0, 1], [2, 3], [4, 5], [6, 7],   // x方向
+  [0, 2], [1, 3], [4, 6], [5, 7],   // y方向
+  [0, 4], [1, 5], [2, 6], [3, 7],   // z方向
+];
+
+const CX = Math.ceil((NX - 1) / CS), CY = Math.ceil((NY - 1) / CS), CZ = Math.ceil((NZ - 1) / CS);
+const chunks = new Array(CX * CY * CZ).fill(null);
+const chunkMeshes = [];
+
+const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+
+function buildChunkGeometry(cx, cy, cz) {
+  const x0 = cx * CS, y0 = cy * CS, z0 = cz * CS;
+  const x1 = Math.min(x0 + CS, NX - 1), y1 = Math.min(y0 + CS, NY - 1), z1 = Math.min(z0 + CS, NZ - 1);
+  const ex0 = Math.max(x0 - 1, 0), ey0 = Math.max(y0 - 1, 0), ez0 = Math.max(z0 - 1, 0);
+  const W = x1 - ex0, H = y1 - ey0, D = z1 - ez0;
+  const vmap = new Int32Array(W * H * D).fill(-1);
+  const vm = (x, y, z) => (x - ex0) + W * ((y - ey0) + H * (z - ez0));
+
+  const pos = [], nor = [], col = [], ind = [];
+  const vals = new Float32Array(8);
+  let vcount = 0;
+
+  // 1) 頂点を置く
+  for (let z = ez0; z < z1; z++) {
+    for (let y = ey0; y < y1; y++) {
+      for (let x = ex0; x < x1; x++) {
+        let mask = 0;
+        for (let i = 0; i < 8; i++) {
+          const c = CORNERS[i];
+          const v = field[idx(x + c[0], y + c[1], z + c[2])];
+          vals[i] = v;
+          if (v > 0) mask |= 1 << i;
+        }
+        if (mask === 0 || mask === 255) continue;
+
+        let px = 0, py = 0, pz = 0, cnt = 0;
+        for (let e = 0; e < 12; e++) {
+          const a = EDGES[e][0], b = EDGES[e][1];
+          const va = vals[a], vb = vals[b];
+          if ((va > 0) === (vb > 0)) continue;
+          const t = va / (va - vb);
+          const ca = CORNERS[a], cb = CORNERS[b];
+          px += ca[0] + (cb[0] - ca[0]) * t;
+          py += ca[1] + (cb[1] - ca[1]) * t;
+          pz += ca[2] + (cb[2] - ca[2]) * t;
+          cnt++;
+        }
+        const vx = x + px / cnt, vy = y + py / cnt, vz = z + pz / cnt;
+
+        // 法線：土の濃さが減る向き
+        let gx = 0, gy = 0, gz = 0;
+        for (let i = 0; i < 8; i++) {
+          const c = CORNERS[i];
+          gx += vals[i] * (c[0] ? 1 : -1);
+          gy += vals[i] * (c[1] ? 1 : -1);
+          gz += vals[i] * (c[2] ? 1 : -1);
+        }
+        let len = Math.hypot(gx, gy, gz) || 1;
+        const nx = -gx / len, ny = -gy / len, nz = -gz / len;
+
+        pos.push(vx * S, vy * S, vz * S);
+        nor.push(nx, ny, nz);
+        const c = colorAt(vx, vy, vz, ny);
+        col.push(c.r, c.g, c.b);
+        vmap[vm(x, y, z)] = vcount++;
+      }
+    }
+  }
+
+  // 2) 四角でつなぐ（このチャンクが受け持つマスだけ）
+  const p = [0, 0, 0];
+  const lim = [NX, NY, NZ];
+  for (let z = z0; z < z1; z++) {
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        p[0] = x; p[1] = y; p[2] = z;
+        const v0 = field[idx(x, y, z)] > 0;
+        for (let axis = 0; axis < 3; axis++) {
+          const q = [x, y, z]; q[axis]++;
+          if (q[axis] >= lim[axis]) continue;
+          const v1 = field[idx(q[0], q[1], q[2])] > 0;
+          if (v0 === v1) continue;
+          const u = (axis + 1) % 3, w = (axis + 2) % 3;
+          if (p[u] < 1 || p[w] < 1) continue;
+
+          const c00 = [x, y, z];
+          const c10 = [x, y, z]; c10[u]--;
+          const c11 = [x, y, z]; c11[u]--; c11[w]--;
+          const c01 = [x, y, z]; c01[w]--;
+          const a = vmap[vm(c00[0], c00[1], c00[2])];
+          const b = vmap[vm(c10[0], c10[1], c10[2])];
+          const c = vmap[vm(c11[0], c11[1], c11[2])];
+          const d = vmap[vm(c01[0], c01[1], c01[2])];
+          if (a < 0 || b < 0 || c < 0 || d < 0) continue;
+
+          // 向きを法線に合わせる
+          const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
+          const e1x = pos[b * 3] - ax, e1y = pos[b * 3 + 1] - ay, e1z = pos[b * 3 + 2] - az;
+          const e2x = pos[c * 3] - ax, e2y = pos[c * 3 + 1] - ay, e2z = pos[c * 3 + 2] - az;
+          const fx = e1y * e2z - e1z * e2y, fy = e1z * e2x - e1x * e2z, fz = e1x * e2y - e1y * e2x;
+          const sx = nor[a * 3] + nor[c * 3], sy = nor[a * 3 + 1] + nor[c * 3 + 1], sz = nor[a * 3 + 2] + nor[c * 3 + 2];
+          if (fx * sx + fy * sy + fz * sz >= 0) {
+            ind.push(a, b, c, a, c, d);
+          } else {
+            ind.push(a, c, b, a, d, c);
+          }
+        }
+      }
+    }
+  }
+
+  if (ind.length === 0) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(ind);
+  g.computeBoundingSphere();
+  return g;
+}
+
+function rebuildChunk(cx, cy, cz) {
+  const k = cx + CX * (cy + CY * cz);
+  const old = chunks[k];
+  const geo = buildChunkGeometry(cx, cy, cz);
+  if (old) {
+    old.geometry.dispose();
+    if (geo) { old.geometry = geo; }
+    else {
+      world.remove(old);
+      chunkMeshes.splice(chunkMeshes.indexOf(old), 1);
+      chunks[k] = null;
+    }
+  } else if (geo) {
+    const m = new THREE.Mesh(geo, material);
+    world.add(m);
+    chunkMeshes.push(m);
+    chunks[k] = m;
+  }
+}
+
+function rebuildAll() {
+  for (let cz = 0; cz < CZ; cz++)
+    for (let cy = 0; cy < CY; cy++)
+      for (let cx = 0; cx < CX; cx++) rebuildChunk(cx, cy, cz);
+  updateTriCount();
+}
+
+// ===== three.js の準備 =====
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+const scene = new THREE.Scene();
+const world = new THREE.Group();
+world.position.set(-(NX - 1) * S / 2, 0, -(NZ - 1) * S / 2);
+scene.add(world);
+
+scene.add(new THREE.HemisphereLight(0xdff2ff, 0x6b5233, 1.2));
+const sun = new THREE.DirectionalLight(0xfff1d6, 1.8);
+sun.position.set(12, 30, 18);
+scene.add(sun);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 300);
+camera.position.set(0, 34, 52);
+
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 6, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.enablePan = false;
+controls.minDistance = 10;
+controls.maxDistance = 90;
+controls.maxPolarAngle = Math.PI * 0.47;
+// スマホ：1本指は掘る専用、2本指で回転とズーム
+controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
+controls.update();
+
+// ===== 掘る =====
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+let digCount = 0;
+
+function digAt(worldPoint, normal) {
+  // ワールド座標 → マス座標（少し地面の内側を中心にする）
+  const local = world.worldToLocal(worldPoint.clone());
+  const cxv = local.x / S - normal.x * 0.6;
+  const cyv = local.y / S - normal.y * 0.6;
+  const czv = local.z / S - normal.z * 0.6;
+  const r = DIG_R;
+  const xmin = Math.max(1, Math.floor(cxv - r - 1)), xmax = Math.min(NX - 2, Math.ceil(cxv + r + 1));
+  const ymin = Math.max(MIN_DIG_Y, Math.floor(cyv - r - 1)), ymax = Math.min(NY - 2, Math.ceil(cyv + r + 1));
+  const zmin = Math.max(1, Math.floor(czv - r - 1)), zmax = Math.min(NZ - 2, Math.ceil(czv + r + 1));
+  if (xmin > xmax || ymin > ymax || zmin > zmax) return;
+
+  let changed = false;
+  for (let z = zmin; z <= zmax; z++) {
+    for (let y = ymin; y <= ymax; y++) {
+      for (let x = xmin; x <= xmax; x++) {
+        const dist = Math.hypot(x - cxv, y - cyv, z - czv);
+        const carve = dist - r;           // 球の中は負（空気）
+        const i = idx(x, y, z);
+        if (carve < field[i]) { field[i] = Math.max(-4, carve); changed = true; }
+      }
+    }
+  }
+  if (!changed) return;
+
+  // 影響のあるチャンクだけ作り直す
+  const c0x = Math.max(0, Math.floor((xmin - 2) / CS)), c1x = Math.min(CX - 1, Math.floor((xmax + 1) / CS));
+  const c0y = Math.max(0, Math.floor((ymin - 2) / CS)), c1y = Math.min(CY - 1, Math.floor((ymax + 1) / CS));
+  const c0z = Math.max(0, Math.floor((zmin - 2) / CS)), c1z = Math.min(CZ - 1, Math.floor((zmax + 1) / CS));
+  for (let cz = c0z; cz <= c1z; cz++)
+    for (let cy = c0y; cy <= c1y; cy++)
+      for (let cx = c0x; cx <= c1x; cx++) rebuildChunk(cx, cy, cz);
+
+  digCount++;
+  updateTriCount();
+  spawnDust(worldPoint, normal);
+}
+
+function tryDig(clientX, clientY) {
+  ndc.x = (clientX / window.innerWidth) * 2 - 1;
+  ndc.y = -(clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(chunkMeshes, false);
+  if (!hits.length) return;
+  const h = hits[0];
+  const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
+  if (n.dot(raycaster.ray.direction) > 0) n.negate();
+  digAt(h.point, n);
+}
+
+// タップ判定（指が動かず、短い時間で離したら「掘る」）
+const pointers = new Map();
+let tapCandidate = null;
+canvas.addEventListener('pointerdown', (e) => {
+  pointers.set(e.pointerId, true);
+  if (pointers.size === 1) tapCandidate = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+  else tapCandidate = null; // 2本指になったら掘らない
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (tapCandidate && e.pointerId === tapCandidate.id) {
+    if (Math.hypot(e.clientX - tapCandidate.x, e.clientY - tapCandidate.y) > 10) tapCandidate = null;
+  }
+});
+const endPointer = (e) => {
+  if (tapCandidate && e.pointerId === tapCandidate.id && e.type === 'pointerup') {
+    if (performance.now() - tapCandidate.t < 450) tryDig(e.clientX, e.clientY);
+  }
+  if (tapCandidate && e.pointerId === tapCandidate.id) tapCandidate = null;
+  pointers.delete(e.pointerId);
+};
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+
+// ===== 土ぼこり（掘ったときの演出） =====
+const dusts = [];
+const dustGeo = new THREE.BufferGeometry();
+const DUST_N = 14;
+dustGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(DUST_N * 3), 3));
+function spawnDust(point, normal) {
+  const mat = new THREE.PointsMaterial({ color: 0x8a5d36, size: 0.22, transparent: true, opacity: 1, depthWrite: false });
+  const g = dustGeo.clone();
+  const pts = new THREE.Points(g, mat);
+  const vel = [];
+  const arr = g.attributes.position.array;
+  for (let i = 0; i < DUST_N; i++) {
+    arr[i * 3] = point.x; arr[i * 3 + 1] = point.y; arr[i * 3 + 2] = point.z;
+    vel.push(new THREE.Vector3(
+      (Math.random() - 0.5) * 3 + normal.x * 2,
+      Math.random() * 3 + 2 + normal.y,
+      (Math.random() - 0.5) * 3 + normal.z * 2
+    ));
+  }
+  scene.add(pts);
+  dusts.push({ pts, vel, life: 0 });
+}
+function updateDust(dt) {
+  for (let k = dusts.length - 1; k >= 0; k--) {
+    const d = dusts[k];
+    d.life += dt;
+    const arr = d.pts.geometry.attributes.position.array;
+    for (let i = 0; i < DUST_N; i++) {
+      d.vel[i].y -= 9 * dt;
+      arr[i * 3] += d.vel[i].x * dt;
+      arr[i * 3 + 1] += d.vel[i].y * dt;
+      arr[i * 3 + 2] += d.vel[i].z * dt;
+    }
+    d.pts.geometry.attributes.position.needsUpdate = true;
+    d.pts.material.opacity = Math.max(0, 1 - d.life / 0.6);
+    if (d.life > 0.6) {
+      scene.remove(d.pts);
+      d.pts.geometry.dispose(); d.pts.material.dispose();
+      dusts.splice(k, 1);
+    }
+  }
+}
+
+// ===== 重さの表示（FPS・三角形の数） =====
+const statsEl = document.getElementById('stats');
+let triCount = 0;
+function updateTriCount() {
+  triCount = 0;
+  for (const m of chunkMeshes) triCount += m.geometry.index.count / 3;
+}
+let frames = 0, fpsTime = performance.now(), fps = 0;
+function updateStats(now) {
+  frames++;
+  if (now - fpsTime >= 500) {
+    fps = Math.round(frames * 1000 / (now - fpsTime));
+    frames = 0; fpsTime = now;
+    const cls = fps >= 50 ? 'good' : (fps < 30 ? 'bad' : '');
+    statsEl.innerHTML = `FPS <span class="${cls}">${fps}</span><br>三角形 ${triCount.toLocaleString()}<br>掘った回数 ${digCount}`;
+  }
+}
+
+// ===== リセット =====
+document.getElementById('reset').addEventListener('click', () => {
+  seed = Math.floor(Math.random() * 100000);
+  digCount = 0;
+  generateField();
+  rebuildAll();
+});
+
+// ===== 画面サイズ =====
+function onResize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  // 縦長の画面でも島全体が入るように、縦長ほど少し引く
+  camera.fov = w < h ? 58 : 45;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', onResize);
+onResize();
+
+// ===== 開始 =====
+generateField();
+rebuildAll();
+document.getElementById('loading').remove();
+
+let last = performance.now();
+renderer.setAnimationLoop(() => {
+  const now = performance.now();
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  controls.update();
+  updateDust(dt);
+  renderer.render(scene, camera);
+  updateStats(now);
+});
+</script>
+</body>
+</html>
