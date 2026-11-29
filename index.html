@@ -1171,12 +1171,13 @@ function tryBreed(dt) {
       if (!bA || bA !== bedAt(B.group.position.x, B.group.position.z)) continue;   // 同じ花壇の花どうしだけ
       if (d > BREED_DIST || Math.random() > 0.2) continue;
       if (Math.random() < 0.07) {   // まれに、ひみつのねこ植物が生まれる
-        const key = Math.random() < 0.6 ? pickShippo() : 'nekobell';
+        const key = Math.random() < 0.6 ? shippoBirth(A.seed.g, B.seed.g) : 'nekobell';
         const first = gainDeco(key);
         A.breedCd = B.breedCd = BREED_COOLDOWN;
         const mid2 = new THREE.Vector3((A.group.position.x + B.group.position.x) / 2, Math.max(A.group.position.y, B.group.position.y) + 0.6, (A.group.position.z + B.group.position.z) / 2);
         spawnDust(mid2, 26, 0xffd0f0, 1.4);
-        toast(`🌟 ${first ? 'はじめての' : ''}ねこ植物「${DECO[key].name}」が生まれた！（たね袋にあるよ）`, 3200);
+        if (DECO[key].group === 'shippo_special') spawnDust(mid2, 40, 0xfff07a, 2.0);
+        toast(`${DECO[key].group === 'shippo_special' ? '🌈 とくべつな' : '🌟 ' + (first ? 'はじめての' : '')}ねこ植物「${DECO[key].name}」が生まれた！（たね袋にあるよ）`, 3400);
         markDirty(); refreshUI();
         return;
       }
@@ -1326,8 +1327,57 @@ const DECO = {
   shippo_sabi:   { name: 'しっぽ草（サビ）',       url: 'images/plants/plant_shippo_sabi.webp',   h: 1.0, cozy: 3, group: 'shippo', w: 6 },
   shippo_mike:   { name: 'しっぽ草（三毛）',       url: 'images/plants/plant_shippo_mike.webp',   h: 1.0, cozy: 4, group: 'shippo', w: 4 },
   shippo_bengal: { name: 'しっぽ草（ヒョウがら）', url: 'images/plants/plant_shippo_bengal.webp', h: 1.0, cozy: 5, group: 'shippo', w: 2 },
+  shippo_cream:  { name: 'しっぽ草（グレークリーム）', url: 'images/plants/plant_shippo_cream.webp', h: 1.0, cozy: 3, group: 'shippo', w: 8 },
+  shippo_hachi:  { name: 'しっぽ草（ハチワレ）',   url: 'images/plants/plant_shippo_hachi.webp',  h: 1.0, cozy: 3, group: 'shippo', w: 7 },
+  // とくべつなしっぽ草（とてもめずらしい）
+  shippo_paw:     { name: 'しっぽ草（にくきゅう）', url: 'images/plants/plant_shippo_paw.webp',     h: 1.0, cozy: 10, group: 'shippo_special' },
+  shippo_rainbow: { name: 'しっぽ草（にじいろ）',   url: 'images/plants/plant_shippo_rainbow.webp', h: 1.0, cozy: 10, group: 'shippo_special' },
+  shippo_silver:  { name: 'しっぽ草（ぎん）',       url: 'images/plants/plant_shippo_silver.webp',  h: 1.0, cozy: 8,  group: 'shippo_special' },
+  shippo_gold:    { name: 'しっぽ草（きん）',       url: 'images/plants/plant_shippo_gold.webp',    h: 1.0, cozy: 8,  group: 'shippo_special' },
   nekobell: { name: 'ねこベル',             url: 'images/plants/plant_nekobell.webp', h: 0.9,  cozy: 3, how: '花壇で花を掛け合わせると、まれに生まれる' },
 };
+// 花色のしっぽ草：親の花の色にいちばん近い色で生まれる
+const SHIPPO_COLORS = [
+  ['white', 'ミルク', '#f4f4f2'], ['cream', 'クリーム', '#f3e6c8'], ['beige', 'ベージュ', '#e6c9a3'],
+  ['peach', 'ピーチ', '#f2c4b0'], ['pink', 'さくら', '#f3b3c8'], ['hotpink', 'ローズ', '#ec5fa0'],
+  ['red', 'いちご', '#e2312f'], ['orange', 'みかん', '#f2852a'], ['yellow', 'レモン', '#f5d92a'],
+  ['lime', 'ライム', '#9ad83a'], ['mint', 'ミント', '#7fe0c0'], ['sky', 'そらいろ', '#7cc4f2'],
+  ['blue', 'あお', '#2f6fe0'], ['lavender', 'ラベンダー', '#b9a0ea'], ['purple', 'ぶどう', '#7a3fc2'],
+];
+for (const [id, nm, hex] of SHIPPO_COLORS) {
+  DECO['shippo_c_' + id] = { name: `しっぽ草（${nm}）`, url: `images/plants/plant_shippo_c_${id}.webp`, h: 1.0, cozy: 2, group: 'shippo_color', hex };
+}
+function shippoFromFlowers(ga, gb) {   // 2つの花の色をまぜて、いちばん近い花色のしっぽ草を選ぶ
+  // 色合い（色相）を中心にくらべる。色の薄い花は、白・クリーム・ベージュから選ぶ
+  const a = decG(ga), b = decG(gb);
+  const ha = { h: 0, s: 0, l: 0 }, hb = { h: 0, s: 0, l: 0 };
+  petalColor(a).getHSL(ha); petalColor(b).getHSL(hb);
+  let dh = hb.h - ha.h; if (dh > 0.5) dh -= 1; if (dh < -0.5) dh += 1;
+  const c = { h: (ha.h + dh / 2 + 1) % 1, s: (ha.s + hb.s) / 2, l: (ha.l + hb.l) / 2 };
+  let best = null, bd = Infinity;
+  for (const [id, , hex] of SHIPPO_COLORS) {
+    const t = { h: 0, s: 0, l: 0 }; new THREE.Color(hex).getHSL(t);
+    const pale = t.s < 0.5 || t.l > 0.88;            // 白・クリーム・ベージュ・ピーチ
+    let hd = Math.abs(t.h - c.h); hd = Math.min(hd, 1 - hd);
+    const d = c.s < 0.2
+      ? (pale ? 0 : 1) + (t.l - c.l) ** 2 + (t.s - c.s) ** 2
+      : (hd * 4) ** 2 + (t.s - c.s) ** 2 * 0.8 + (t.l - c.l) ** 2 * 0.8;
+    if (d < bd) { bd = d; best = 'shippo_c_' + id; }
+  }
+  return best;
+}
+function shippoBirth(ga, gb) {         // しっぽ草が生まれるとき、どれになるか
+  // 単色（花の色）＝よく出る／猫柄＝ときどき／きん・ぎん＝レア／にくきゅう・にじいろ＝激レア
+  const r = Math.random();
+  if (r < 0.005) return 'shippo_rainbow';  // 0.5%
+  if (r < 0.010) return 'shippo_paw';      // 0.5%
+  if (r < 0.025) return 'shippo_gold';     // 1.5%
+  if (r < 0.040) return 'shippo_silver';   // 1.5%
+  if (r < 0.250) return pickShippo();      // 21%  猫の毛色
+  return shippoFromFlowers(ga, gb);        // 75%  花の色
+}
+const isShippo = (k) => k.startsWith('shippo');
+const RARITY = { shippo_rainbow: '💎げきレア', shippo_paw: '💎げきレア', shippo_gold: '🌟レア', shippo_silver: '🌟レア' };
 const decos = [];            // { key, x, z, group, age }
 const seenDeco = new Set();  // 手に入れたことのあるねこ植物（毛色の図鑑）
 function pickShippo() {     // 毛色を重みつきで選ぶ
@@ -1611,16 +1661,16 @@ function openSeedBag() {
   const decoRows = plantKeys.map(k => `
     <div class="seedrow">
       <div class="sw" style="background:#f6ecd9 url('${DECO[k].url}') center/contain no-repeat"></div>
-      <div class="info"><div class="nm">${esc(DECO[k].name)}</div><div class="sub">ねこ植物・花壇の外に植える　⭐+${DECO[k].cozy}${DECO[k].w && DECO[k].w <= 4 ? '　✨めずらしい' : ''}</div></div>
+      <div class="info"><div class="nm">${esc(DECO[k].name)}</div><div class="sub">ねこ植物・花壇の外に植える　⭐+${DECO[k].cozy}${RARITY[k] ? '　' + RARITY[k] : (DECO[k].group === 'shippo' ? '　🐾ねこがら' : '')}</div></div>
       <div class="cnt">×${inv.plants[k]}</div>
       <div class="btns">
         <button class="sbtn" data-deco="plant" data-k="${k}">うえる</button>
         <button class="sbtn" data-deco="give" data-k="${k}">わたす</button>
       </div>
     </div>`).join('');
-  const shippoAll = Object.keys(DECO).filter(k => DECO[k].group === 'shippo');
+  const shippoAll = Object.keys(DECO).filter(isShippo);
   const shippoSeen = shippoAll.filter(k => seenDeco.has(k)).length;
-  openModal('🎒 たね袋', `<p class="note">同じ花壇に花を2つ近くに咲かせると、まざった種ができるよ。「わたす」で友だちに送れるよ。</p>${rows}${decoRows ? `<p class="note" style="margin-top:12px"><b>🌿 ねこ植物</b>　しっぽ草の毛色 ${shippoSeen}/${shippoAll.length}</p>` + decoRows : ''}`);
+  openModal('🎒 たね袋', `<p class="note">同じ花壇に花を2つ近くに咲かせると、まざった種ができるよ。「わたす」で友だちに送れるよ。</p>${rows}${decoRows ? `<p class="note" style="margin-top:12px"><b>🌿 ねこ植物</b>　しっぽ草 ${shippoSeen}/${shippoAll.length}種類</p>` + decoRows : ''}`);
   document.querySelectorAll('#mbody [data-deco]').forEach(btn => btn.addEventListener('click', () => {
     const k = btn.dataset.k;
     if (btn.dataset.deco === 'plant') {
@@ -2070,7 +2120,7 @@ async function startGame() {
 startGame();
 
 // 確認用（自動テストで使う）
-window.__game = { pickShippo, seenDeco, decos, placeDeco, DECO, beds, makeBed, bedAt, checkBedPlace, screenOf: (v) => { const q = new THREE.Vector3(v[0], v[1], v[2]).project(camera); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; }, cat, inv, flowers, setTask, selectItem, breed, seedToCode, codeToSeed, gardenUrl, saveGame, plantFlower, makeSeed, discovered, get cozy() { return cozy; }, get visitMode() { return visitMode; } };
+window.__game = { shippoBirth, shippoFromFlowers, pickShippo, seenDeco, decos, placeDeco, DECO, beds, makeBed, bedAt, checkBedPlace, screenOf: (v) => { const q = new THREE.Vector3(v[0], v[1], v[2]).project(camera); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; }, cat, inv, flowers, setTask, selectItem, breed, seedToCode, codeToSeed, gardenUrl, saveGame, plantFlower, makeSeed, discovered, get cozy() { return cozy; }, get visitMode() { return visitMode; } };
 </script>
 </body>
 </html>
