@@ -34,9 +34,9 @@
     padding: 8px 10px 10px;
   }
   #hint { font-size: 12px; text-align: center; margin-bottom: 6px; min-height: 1.5em; }
-  #bar { display: flex; gap: 8px; justify-content: center; }
+  #bar { display: flex; gap: 6px; justify-content: center; }
   .slot {
-    position: relative; width: 58px; height: 60px; border-radius: 12px;
+    position: relative; width: 52px; height: 60px; border-radius: 12px;
     background: linear-gradient(#f3dfc2, #e2c29a); border: 2px solid #9a6a3d;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     font-size: 26px; box-shadow: 0 3px 0 #7a5230; touch-action: manipulation;
@@ -122,6 +122,36 @@
     position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
     font-size: 16px; font-weight: bold; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,.3);
   }
+  /* キャットタワー工房 */
+  #tw { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: linear-gradient(#fff6ea, #f3e2c8); color: #4a3626;
+        padding: calc(env(safe-area-inset-top, 0px) + 6px) 8px calc(env(safe-area-inset-bottom, 0px) + 8px); gap: 5px; }
+  #tw.hidden { display: none; }
+  #twHead { display: flex; align-items: center; gap: 6px; font-weight: bold; font-size: 15px; }
+  #twHead .ttl { flex: 1; line-height: 1.25; }
+  #twHead .ttl small { display: block; font-size: 10px; font-weight: normal; opacity: .75; }
+  #twHead button { padding: 5px 10px; font-size: 13px; }
+  #twStageWrap { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 14px; border: 2px solid #d8b88f;
+        background: repeating-linear-gradient(0deg, transparent 0 39px, rgba(160,120,80,.10) 39px 40px), repeating-linear-gradient(90deg, transparent 0 39px, rgba(160,120,80,.10) 39px 40px), linear-gradient(#dff2ff, #fffaf2 80%); }
+  #twStage { position: absolute; width: 360px; height: 480px; transform-origin: 0 0; touch-action: none; }
+  #twStage .ground { position: absolute; left: -40px; right: -40px; top: 462px; height: 30px; background: linear-gradient(#c9a77a, #b48c5c); border-radius: 50% 50% 0 0 / 14px 14px 0 0; }
+  .twp { position: absolute; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
+  .twp.sel { filter: drop-shadow(0 0 2px #ff8a3d) drop-shadow(0 0 4px #ffb347); }
+  #twInfo { position: absolute; left: 8px; top: 6px; font-size: 11px; font-weight: bold; pointer-events: none; }
+  #twSet { color: #e8682c; margin-left: 6px; }
+  #twTools { display: flex; gap: 4px; justify-content: center; }
+  #twTools button { padding: 6px 0; font-size: 12px; flex: 1; border-radius: 10px; }
+  #twTools.off { opacity: .4; pointer-events: none; }
+  #twTabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; flex: none; }
+  .twtab { flex: none; padding: 5px 9px; font-size: 11px; border-radius: 14px; background: #fffaf2; color: #4a3626; border: 2px solid #d8b88f; box-shadow: none; }
+  .twtab.sel { background: #e8682c; color: #fff; border-color: #b8501c; }
+  #twPal { display: flex; gap: 5px; overflow-x: auto; flex: none; padding-bottom: 2px; }
+  .twpart { flex: none; width: 64px; height: 72px; padding: 3px; border-radius: 10px; background: #fffaf2; border: 2px solid #d8b88f; box-shadow: none;
+        display: flex; flex-direction: column; align-items: center; justify-content: space-between; color: #7a5230; }
+  .twpart img { width: 100%; height: 50px; object-fit: contain; pointer-events: none; }
+  .twpart span { font-size: 9px; }
+  #twFoot { display: flex; gap: 6px; }
+  #twFoot button { flex: 1; padding: 9px 4px; font-size: 13px; }
+  #twFoot #twDone { flex: 1.6; background: linear-gradient(#f0a04b, #d8742c); }
 </style>
 <script type="importmap">
 {
@@ -144,7 +174,7 @@
     <span>🪨 <span id="nStone">0</span></span>
     <span>🪵 <span id="nWood">0</span></span>
   </div>
-  <div id="fps">試作4<br>FPS --</div>
+  <div id="fps">試作5<br>FPS --</div>
 </div>
 
 <div id="toast" class="panel"></div>
@@ -163,6 +193,21 @@
   </div>
 </div>
 
+<div id="tw" class="hidden">
+  <div id="twHead"><div class="ttl">🏰 キャットタワー工房<small>おためし版：パーツは使いほうだい。パーツをタップで追加、ドラッグで移動</small></div><button id="twClose">✕</button></div>
+  <div id="twStageWrap">
+    <div id="twStage"><div class="ground"></div></div>
+    <div id="twInfo">🧩 <span id="twCount">0/40</span><span id="twSet"></span></div>
+  </div>
+  <div id="twTools" class="off">
+    <button data-twt="big">＋大</button><button data-twt="small">－小</button><button data-twt="flip">↔反転</button>
+    <button data-twt="front">⬆前へ</button><button data-twt="back">⬇後へ</button><button data-twt="copy">📄複製</button><button data-twt="del" class="danger">🗑</button>
+  </div>
+  <div id="twTabs"></div>
+  <div id="twPal"></div>
+  <div id="twFoot"><button id="twSample">✨お手本</button><button id="twClear" class="danger">ぜんぶ消す</button><button id="twDone">完成して庭に置く</button></div>
+</div>
+
 <div id="bottom" class="panel">
   <div id="visitBar">
     <div class="vtext"><b id="visitOwner"></b><br>花をタップすると、その花の種を1つもらえるよ</div>
@@ -175,6 +220,7 @@
     <div class="slot" data-item="bed">🧱<div class="label">かだん</div><div class="num" id="nBed"></div></div>
     <div class="slot" data-item="fill">🪣<div class="label">うめる</div></div>
     <div class="slot" data-item="level">🧹<div class="label">ならす</div></div>
+    <div class="slot" data-item="tower">🏰<div class="label">タワー</div></div>
   </div>
 </div>
 
@@ -735,6 +781,9 @@ function animateSpriteCat(dt, time) {
     const ph = cat.phase * 10;
     pose = 'front34';
     tilt = (0.15 + Math.sin(ph) * 0.06) * s.facing;
+  } else if (cat.perch && cat.perch.k < 1) {
+    s.idleTime = 0;
+    pose = 'pounce';   // ぴょん
   } else {
     s.idleTime += dt;
     if (s.idleTime > SLEEP_AFTER) {
@@ -786,6 +835,7 @@ const cat = {
 };
 
 function setTask(type, point, extra = {}) {
+  if (cat.perch) leavePerch();   // タワーの上から おりてから動く
   cat.task = { type, point: clampToIsland(point.clone()), ...extra };
   cat.state = 'walk';
   cat.actionTime = 0;
@@ -806,7 +856,11 @@ function updateCat(dt, time) {
     const dist = Math.hypot(dx, dz);
     if (dist > 0.01) cat.heading = angleLerp(cat.heading, Math.atan2(dx, dz), Math.min(1, dt * 10));
     if (dist <= stopDist) {
-      if (cat.task.type === 'walk') { cat.task = null; cat.state = 'idle'; }
+      if (cat.task.type === 'walk') {
+        const tw0 = cat.task.tower, pi = cat.task.perchI;
+        cat.task = null; cat.state = 'idle';
+        if (tw0 && towers.includes(tw0)) startPerch(tw0, pi || 0);
+      }
       else { cat.state = cat.task.type; cat.actionTime = 0; }
     } else {
       const step = Math.min(dist - stopDist * 0.9, cat.speed * dt);
@@ -819,8 +873,10 @@ function updateCat(dt, time) {
     const dx = cat.task.point.x - cat.pos.x, dz = cat.task.point.z - cat.pos.z;
     cat.heading = angleLerp(cat.heading, Math.atan2(dx, dz), Math.min(1, dt * 10));
   }
-  cat.pos.y = groundY(cat.pos.x, cat.pos.z);
-  catShadow.position.set(cat.pos.x, cat.pos.y + 0.03, cat.pos.z);
+  const gy = groundY(cat.pos.x, cat.pos.z);
+  if (!updatePerch(dt)) cat.pos.y = gy;   // タワーの上にいるときはタワーの高さ
+  catShadow.position.set(cat.pos.x, gy + 0.03, cat.pos.z);
+  catShadow.visible = !cat.perch;
   catShadow.rotation.z = -cat.heading;
 
   // --- 動き（アニメーション） ---
@@ -999,6 +1055,7 @@ function refreshUI() {
     ? `👆 タップ：花壇の中に「${sel.n}」を植える`
     : selected === 'fill' ? '👆 タップ：穴をうめる（もう一度押すと あるくに戻る）'
     : selected === 'level' ? '👆 タップ：まわりを平らにする（タップした高さにそろう）'
+    : selected === 'tower' ? (towerMoving ? '👆 タップ：タワーを置きなおす（もう一度押すと やめる）' : '👆 タップ：タワーを置く（もう一度押すと やめる）')
     : '👆 タップ：歩く　👇 長押し：掘る　✌️ 2本指：回す・ズーム';
 }
 function selectItem(item) {
@@ -1012,6 +1069,11 @@ function selectItem(item) {
     if (selected === 'bed') { selected = 'paw'; refreshUI(); return; }
     if (!canBuildBed()) { toast(`🪨 花壇には いしが${BED_COST}こ いるよ（掘ると見つかるよ）`); return; }
     openBedPicker();
+    return;
+  }
+  if (item === 'tower') {
+    if (selected === 'tower') { selected = 'paw'; pendingDesign = null; towerMoving = null; refreshUI(); return; }
+    openWorkshop();
     return;
   }
   if (item === 'fill' || item === 'level') {
@@ -1812,6 +1874,429 @@ function codeToDeco(code) {
 // =====================================================================
 // 保存（このスマホの中に保存。ほかの端末には引きつがれない）
 // =====================================================================
+// =====================================================================
+// キャットタワー：パーツを組み合わせて好きな形に。庭に置くと猫がのぼる
+// （おためし版：パーツは使いほうだい）
+// =====================================================================
+const TOWER_PARTS = {"plat_sq":[221,89,"basic","floor"],"plat_sq_pink":[223,100,"basic","floor"],"plat_round":[207,112,"basic","floor"],"plat_paw":[182,124,"basic","floor"],"plat_flower":[173,131,"basic","floor"],"plat_heart":[178,124,"basic","floor"],"house_box":[180,170,"basic","house"],"house_roof":[176,189,"basic","house"],"house_ear":[169,189,"basic","house"],"house_dome":[206,177,"basic","house"],"house_basket_ear":[173,169,"basic","house"],"bed_basket":[183,154,"basic","bed"],"house_tube":[185,164,"basic","house"],"house_bubble":[181,194,"basic","house"],"post_rope":[82,178,"basic","post"],"post_pink":[72,178,"basic","post"],"post_white":[68,173,"basic","post"],"post_thick":[74,173,"basic","post"],"post_ring":[77,172,"basic","post"],"post_branch":[115,171,"basic","post"],"post_steps":[177,172,"basic","stair"],"stairs":[178,165,"basic","stair"],"ladder":[145,173,"basic","stair"],"rope_bridge":[252,147,"basic","bridge"],"hammock":[247,161,"basic","bed"],"fence":[175,95,"basic","deco"],"fence_arch":[179,104,"basic","deco"],"fence_round":[169,124,"basic","deco"],"flag":[119,121,"basic","deco"],"toy_poms":[135,105,"basic","deco"],"toy_feather":[93,106,"basic","deco"],"toy_fish":[93,90,"basic","deco"],"toy_bone":[100,85,"basic","deco"],"toy_mouse":[110,102,"basic","deco"],"toy_yarn":[97,112,"basic","deco"],"toy_paw":[82,105,"basic","deco"],"ramp":[163,136,"basic","stair"],"steps":[156,146,"basic","stair"],"ramp_bridge":[184,129,"basic","bridge"],"tunnel":[142,120,"basic","tunnel"],"tunnel_clear":[195,121,"basic","tunnel"],"ring_cat":[130,149,"basic","deco"],"ring_donut":[133,150,"basic","deco"],"frame_hex":[144,125,"basic","deco"],"frame_cat":[117,112,"basic","deco"],"frame_flower":[126,114,"basic","deco"],"disk_paw":[111,104,"basic","deco"],"toy_pole":[107,161,"basic","post"],"toy_spring":[71,141,"basic","deco"],"scratch_roll":[170,151,"basic","deco"],"bowl":[139,107,"basic","deco"],"plat_flower_spring":[157,154,"basic","floor"],"tree_leaf":[178,164,"basic","floor"],"plat_cloud":[177,140,"basic","floor"],"mobile_moon":[122,133,"basic","deco"],"tent_cream":[196,188,"basic","house"],"tent_pink":[217,183,"basic","house"],"forest_top1":[85,93,"forest","top"],"forest_top2":[116,109,"forest","top"],"princess_top1":[103,86,"princess","top"],"princess_top2":[93,110,"princess","top"],"wa_top1":[113,99,"wa","top"],"wa_top2":[75,103,"wa","top"],"crystal_top1":[108,97,"crystal","top"],"crystal_top2":[71,101,"crystal","top"],"marine_top1":[73,102,"marine","top"],"marine_top2":[88,101,"marine","top"],"kinoko_top1":[115,100,"kinoko","top"],"kinoko_top2":[53,71,"kinoko","top"],"castle_top1":[74,105,"castle","top"],"castle_top2":[75,104,"castle","top"],"snow_top1":[38,85,"snow","top"],"snow_top2":[25,38,"snow","top"],"forest_house1":[117,104,"forest","house"],"forest_house2":[88,106,"forest","house"],"princess_house1":[108,107,"princess","house"],"princess_house2":[92,109,"princess","house"],"wa_house1":[108,108,"wa","house"],"wa_house2":[75,96,"wa","house"],"crystal_house1":[109,94,"crystal","house"],"crystal_house2":[69,84,"crystal","house"],"marine_house1":[84,114,"marine","house"],"marine_house2":[85,100,"marine","house"],"kinoko_house1":[95,103,"kinoko","house"],"kinoko_house2":[71,71,"kinoko","house"],"castle_house1":[87,98,"castle","house"],"castle_house2":[57,108,"castle","house"],"snow_house1":[34,89,"snow","house"],"snow_house2":[100,102,"snow","house"],"forest_bed1":[103,78,"forest","bed"],"forest_bed2":[97,79,"forest","bed"],"princess_bed1":[104,71,"princess","bed"],"princess_bed2":[96,83,"princess","bed"],"wa_bed1":[107,71,"wa","bed"],"wa_bed2":[74,47,"wa","bed"],"crystal_bed1":[105,86,"crystal","bed"],"crystal_bed2":[75,65,"crystal","bed"],"marine_bed1":[93,71,"marine","bed"],"marine_bed2":[85,64,"marine","bed"],"kinoko_bed1":[93,69,"kinoko","bed"],"kinoko_bed2":[75,76,"kinoko","bed"],"castle_bed1":[102,71,"castle","bed"],"castle_bed2":[49,73,"castle","bed"],"snow_bed1":[106,82,"snow","bed"],"snow_bed2":[49,50,"snow","bed"],"forest_floor1":[116,60,"forest","floor"],"forest_floor2":[85,60,"forest","floor"],"princess_floor1":[106,64,"princess","floor"],"princess_floor2":[90,61,"princess","floor"],"wa_floor1":[98,54,"wa","floor"],"wa_floor2":[82,45,"wa","floor"],"crystal_floor1":[100,38,"crystal","floor"],"crystal_floor2":[78,65,"crystal","floor"],"marine_floor1":[111,65,"marine","floor"],"marine_floor2":[74,56,"marine","floor"],"kinoko_floor1":[102,61,"kinoko","floor"],"kinoko_floor2":[63,51,"kinoko","floor"],"castle_floor1":[93,52,"castle","floor"],"castle_floor2":[64,41,"castle","floor"],"snow_floor1":[94,56,"snow","floor"],"snow_floor2":[61,45,"snow","floor"],"forest_stair1":[73,92,"forest","stair"],"forest_stair2":[127,87,"forest","stair"],"princess_stair1":[100,89,"princess","stair"],"princess_stair2":[85,78,"princess","stair"],"wa_stair1":[70,81,"wa","stair"],"wa_stair2":[113,74,"wa","stair"],"crystal_stair1":[80,86,"crystal","stair"],"crystal_stair2":[97,79,"crystal","stair"],"marine_stair1":[85,89,"marine","stair"],"marine_stair2":[87,85,"marine","stair"],"kinoko_stair1":[115,89,"kinoko","stair"],"kinoko_stair2":[55,76,"kinoko","stair"],"castle_stair1":[76,80,"castle","stair"],"castle_stair2":[81,82,"castle","stair"],"snow_stair1":[85,77,"snow","stair"],"snow_stair2":[58,83,"snow","stair"],"forest_bridge1":[200,80,"forest","bridge"],"princess_bridge1":[179,79,"princess","bridge"],"wa_bridge1":[177,77,"wa","bridge"],"crystal_bridge1":[184,68,"crystal","bridge"],"marine_bridge1":[159,76,"marine","bridge"],"kinoko_bridge1":[160,75,"kinoko","bridge"],"castle_bridge1":[154,74,"castle","bridge"],"snow_bridge1":[141,83,"snow","bridge"],"forest_tunnel1":[189,98,"forest","tunnel"],"wa_tunnel1":[172,101,"wa","tunnel"],"crystal_tunnel1":[179,94,"crystal","tunnel"],"marine_tunnel1":[173,96,"marine","tunnel"],"kinoko_tunnel1":[145,100,"kinoko","tunnel"],"castle_tunnel1":[149,96,"castle","tunnel"],"snow_tunnel1":[148,98,"snow","tunnel"],"forest_deco1":[111,117,"forest","deco"],"forest_deco2":[88,138,"forest","deco"],"princess_deco1":[92,121,"princess","deco"],"princess_deco2":[99,110,"princess","deco"],"wa_deco1":[67,117,"wa","deco"],"wa_deco2":[110,122,"wa","deco"],"crystal_deco1":[109,124,"crystal","deco"],"crystal_deco2":[44,103,"crystal","deco"],"marine_deco1":[80,93,"marine","deco"],"marine_deco2":[92,119,"marine","deco"],"kinoko_deco1":[88,112,"kinoko","deco"],"kinoko_deco2":[76,117,"kinoko","deco"],"castle_deco1":[71,107,"castle","deco"],"castle_deco2":[76,113,"castle","deco"],"snow_deco1":[91,121,"snow","deco"],"snow_deco2":[61,104,"snow","deco"],"forest_post1":[48,100,"forest","post"],"forest_post2":[35,100,"forest","post"],"forest_post3":[85,100,"forest","post"],"princess_post1":[52,99,"princess","post"],"princess_post2":[48,99,"princess","post"],"princess_post3":[52,100,"princess","post"],"wa_post1":[56,99,"wa","post"],"wa_post2":[37,106,"wa","post"],"wa_post3":[48,102,"wa","post"],"crystal_post1":[51,105,"crystal","post"],"crystal_post2":[65,96,"crystal","post"],"marine_post1":[48,102,"marine","post"],"marine_post2":[35,86,"marine","post"],"marine_post3":[47,98,"marine","post"],"castle_post1":[47,101,"castle","post"],"castle_post2":[44,101,"castle","post"],"castle_post3":[45,99,"castle","post"],"princess_tunnel1":[185,100,"princess","tunnel"],"kinoko_post1":[86,99,"kinoko","post"],"kinoko_post2":[71,93,"kinoko","post"],"snow_post1":[72,99,"snow","post"],"snow_post2":[70,105,"snow","post"]};
+const TOWER_THEMES = {
+  basic: 'きほん', forest: '森のログハウス', princess: 'お姫様の宮殿', wa: '和風・桜の塔', crystal: '近未来クリスタル',
+  marine: '海賊船・灯台', kinoko: 'きのこの森', castle: 'お城・騎士', snow: '雪と氷の宮殿',
+};
+const TOWER_CATS = { floor: '台', post: '柱', house: 'ハウス', bed: 'ベッド', top: '屋根', stair: '階段', bridge: '橋', tunnel: 'トンネル', deco: '飾り' };
+const TOWER_CAT_ORDER = Object.keys(TOWER_CATS);
+const TW_W = 360, TW_H = 480, TW_GROUND = 462;   // 工房の台紙（この単位でパーツを置く）
+const TW_WORLD = 0.0068;                         // 台紙1 → 庭の長さ
+const TW_MAX_PARTS = 40;
+const towerPartUrl = (id) => 'images/tower/' + id + '.webp';
+const twDefScale = (id) => TOWER_PARTS[id][2] === 'basic' ? 1 : 1.6;   // テーマのパーツは元の絵が小さいので大きめに
+const _twImgCache = {};
+function towerPartImg(id) {
+  if (!_twImgCache[id]) _twImgCache[id] = new Promise((res) => {
+    const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = towerPartUrl(id);
+  });
+  return _twImgCache[id];
+}
+const towers = [];   // { x, z, d: [[id,x,y,s,f],...], group, mesh, perches }
+function cleanDesign(d) {
+  if (!Array.isArray(d)) return [];
+  return d.filter(p => Array.isArray(p) && TOWER_PARTS[p[0]]).slice(0, TW_MAX_PARTS).map(p => [
+    p[0], Math.max(-100, Math.min(TW_W + 100, Math.round(Number(p[1]) || 0))), Math.max(0, Math.min(TW_H + 40, Math.round(Number(p[2]) || 0))),
+    Math.max(0.3, Math.min(3.5, Math.round((Number(p[3]) || 1) * 100) / 100)), p[4] ? 1 : 0]);
+}
+function partBox(p) {   // [左, 上, 右, 下]（台紙の単位）
+  const [w, h] = TOWER_PARTS[p[0]], s = p[3];
+  return [p[1] - w * s / 2, p[2] - h * s, p[1] + w * s / 2, p[2]];
+}
+function designBox(d) {
+  let b = [1e9, 1e9, -1e9, -1e9];
+  for (const p of d) { const q = partBox(p); b = [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[2]), Math.max(b[3], q[3])]; }
+  return b;
+}
+// 猫がのれる場所（台紙の座標）。高い順
+function designPerches(d) {
+  const out = [];
+  for (const p of d) {
+    const cat = TOWER_PARTS[p[0]][3], h = TOWER_PARTS[p[0]][1] * p[3];
+    const k = { floor: 0.72, bed: 0.4, house: 0.22, bridge: 0.5 }[cat];
+    if (k === undefined) continue;
+    out.push({ x: p[1], y: p[2] - h * k });
+  }
+  return out.sort((a, b) => a.y - b.y);
+}
+function designThemeCount(d) {
+  const c = {};
+  for (const p of d) { const t = TOWER_PARTS[p[0]][2]; c[t] = (c[t] || 0) + 1; }
+  return c;
+}
+async function drawDesign(d, scale = 1.5) {
+  const box = designBox(d);
+  const bw = Math.max(1, box[2] - box[0]), bh = Math.max(1, box[3] - box[1]);
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(bw * scale); c.height = Math.ceil(bh * scale);
+  const x = c.getContext('2d');
+  const imgs = await Promise.all(d.map(p => towerPartImg(p[0])));
+  d.forEach((p, i) => {
+    const im = imgs[i]; if (!im) return;
+    const q = partBox(p);
+    x.save();
+    x.translate((q[0] - box[0]) * scale, (q[1] - box[1]) * scale);
+    const w = (q[2] - q[0]) * scale, h = (q[3] - q[1]) * scale;
+    if (p[4]) { x.translate(w, 0); x.scale(-1, 1); }
+    x.drawImage(im, 0, 0, w, h);
+    x.restore();
+  });
+  return { canvas: c, box };
+}
+async function placeTower(x, z, d, grow = 0) {
+  d = cleanDesign(d);
+  if (!d.length) return null;
+  const t = { x, z, d, group: new THREE.Group(), mesh: null, perches: [], age: grow ? 0 : 1 };
+  towers.push(t);
+  t.group.position.set(x, groundY(x, z), z);
+  scene.add(t.group);
+  await buildTowerMesh(t);
+  return t;
+}
+async function buildTowerMesh(t) {
+  const { canvas: c, box } = await drawDesign(t.d);
+  if (t.mesh) { t.group.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh.material.map.dispose(); t.mesh.material.dispose(); }
+  if (t.shadow) { t.group.remove(t.shadow); t.shadow.geometry.dispose(); }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const w = (box[2] - box[0]) * TW_WORLD, h = (box[3] - box[1]) * TW_WORLD;
+  const geo = new THREE.PlaneGeometry(w, h);
+  geo.translate(0, h / 2 - 0.03, 0);
+  t.mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.1, side: THREE.DoubleSide }));
+  t.mesh.userData.tower = t;
+  t.group.add(t.mesh);
+  t.shadow = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.9, Math.max(0.6, w * 0.45)), catShadow.material);
+  t.shadow.rotation.x = -Math.PI / 2; t.shadow.position.y = 0.02;
+  t.group.add(t.shadow);
+  // のれる場所（タワーの足もと中央からの位置：右へ・上へ）
+  const cx = (box[0] + box[2]) / 2;
+  t.perches = designPerches(t.d).map(p => ({ r: (p.x - cx) * TW_WORLD, u: (box[3] - p.y) * TW_WORLD }));
+  t.halfW = w / 2;
+}
+function removeTower(t) {
+  const i = towers.indexOf(t); if (i < 0) return;
+  towers.splice(i, 1);
+  scene.remove(t.group);
+  t.mesh.geometry.dispose(); t.mesh.material.map.dispose(); t.mesh.material.dispose();
+  if (cat.perch && cat.perch.t === t) cat.perch = null;
+}
+function updateTowers(dt, time) {
+  camera.getWorldDirection(_camDir);
+  const yaw = Math.atan2(-_camDir.x, -_camDir.z);
+  for (const t of towers) {
+    t.group.position.y = groundY(t.x, t.z);
+    if (t.mesh) t.mesh.rotation.y = yaw;
+    if (t.age < 1) t.age = Math.min(1, t.age + dt * 2);
+    const k = smooth(t.age);
+    t.group.scale.set(k, k, k);
+  }
+}
+function pickTower(clientX, clientY) {
+  if (!towers.length) return null;
+  ndc.x = (clientX / window.innerWidth) * 2 - 1;
+  ndc.y = -(clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(towers.map(t => t.mesh).filter(Boolean), false);
+  for (const h of hits) {
+    // 透明なところは素通り（絵のあるところだけ当たる）
+    const t = h.object.userData.tower, img = h.object.material.map.image;
+    if (h.uv && img) {
+      const px = Math.floor(h.uv.x * img.width), py = Math.floor((1 - h.uv.y) * img.height);
+      const a = img.getContext('2d').getImageData(Math.max(0, Math.min(img.width - 1, px)), Math.max(0, Math.min(img.height - 1, py)), 1, 1).data[3];
+      if (a < 30) continue;
+    }
+    return t;
+  }
+  return null;
+}
+// 猫がタワーにのぼる
+function towerPerchWorld(t, i, out) {
+  const p = t.perches[i];
+  camera.getWorldDirection(_camDir);
+  const yaw = Math.atan2(-_camDir.x, -_camDir.z);
+  out.set(t.x + Math.cos(yaw) * p.r * t.group.scale.x + Math.sin(yaw) * 0.12,
+          t.group.position.y + p.u * t.group.scale.y,
+          t.z - Math.sin(yaw) * p.r * t.group.scale.x + Math.cos(yaw) * 0.12);
+  return out;
+}
+function climbTower(t) {
+  if (!t.perches.length) { toast('🤔 のれる台やハウスがないみたい'); return; }
+  let i = 0;
+  if (cat.perch && cat.perch.t === t && t.perches.length > 1) i = (cat.perch.i + 1) % t.perches.length;   // もう一度のぼると次の場所へ
+  const base = new THREE.Vector3(t.x + Math.sin(Math.atan2(cat.pos.x - t.x, cat.pos.z - t.z)) * 0.5, 0, t.z + Math.cos(Math.atan2(cat.pos.x - t.x, cat.pos.z - t.z)) * 0.5);
+  if (cat.perch) { startPerch(t, i); return; }
+  setTask('walk', base, { tower: t, perchI: i });
+}
+function startPerch(t, i) {
+  cat.perch = { t, i, k: 0, from: cat.pos.clone() };
+  cat.state = 'idle';
+  if (spriteCat) spriteCat.idleTime = 0;
+}
+const _perchPos = new THREE.Vector3();
+function updatePerch(dt) {
+  const pc = cat.perch;
+  if (!pc) return false;
+  if (!towers.includes(pc.t) || !pc.t.perches[pc.i]) { cat.perch = null; return false; }
+  towerPerchWorld(pc.t, pc.i, _perchPos);
+  if (pc.k < 1) {
+    pc.k = Math.min(1, pc.k + dt * 1.8);
+    const k = smooth(pc.k);
+    cat.pos.lerpVectors(pc.from, _perchPos, k);
+    cat.pos.y += Math.sin(pc.k * Math.PI) * 0.8;   // ぴょんと跳ぶ
+    if (pc.k >= 1) { spawnDust(_perchPos.clone(), 8, 0xffffff, 0.5); pc.from.copy(_perchPos); }
+  } else {
+    cat.pos.copy(_perchPos);
+  }
+  return true;
+}
+function leavePerch() {
+  if (!cat.perch) return;
+  const t = cat.perch.t;
+  cat.perch = null;
+  const a = Math.atan2(cat.pos.x - t.x, cat.pos.z - t.z);
+  cat.pos.set(t.x + Math.sin(a) * 0.6, 0, t.z + Math.cos(a) * 0.6);
+  cat.pos.y = groundY(cat.pos.x, cat.pos.z);
+  spawnDust(cat.pos.clone(), 8, 0xd9c3a0, 0.5);
+}
+function openTowerMenu(t) {
+  const n = t.d.length;
+  openModal('🏰 キャットタワー', `
+    <p class="note">パーツ ${n}こ　のれる場所 ${t.perches.length}か所</p>
+    <div class="row"><button id="twClimb">🐱 ${esc(catName || '猫')}をのぼらせる</button></div>
+    <div class="row"><button id="twEdit">🔧 なおす</button><button id="twMove">↔️ うごかす</button></div>
+    <div class="row"><button id="twDel" class="danger">📦 しまう</button></div>`);
+  document.getElementById('twClimb').addEventListener('click', () => { closeModal(); climbTower(t); });
+  document.getElementById('twEdit').addEventListener('click', () => { closeModal(); openWorkshop(t); });
+  document.getElementById('twMove').addEventListener('click', () => {
+    closeModal(); towerMoving = t; selected = 'tower'; pendingDesign = null; refreshUI();
+    toast('↔️ タワーを置きなおす場所をタップしてね');
+  });
+  const del = document.getElementById('twDel');
+  del.addEventListener('click', () => {
+    if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'ほんとうに しまう？'; return; }
+    closeModal(); removeTower(t); markDirty(); saveGame(); toast('📦 タワーをしまったよ');
+  });
+}
+let pendingDesign = null, towerMoving = null;
+function checkTowerPlace(p, self) {
+  if (bedAt(p.x, p.z, 0.6)) return '🌷 花壇の上には置けないよ';
+  if (towers.some(t => t !== self && Math.hypot(t.x - p.x, t.z - p.z) < 1.2)) return '🏰 となりのタワーと近すぎるよ';
+  return null;
+}
+async function tapPlaceTower(p) {
+  const why = checkTowerPlace(p, towerMoving);
+  if (why) { toast(why); return; }
+  if (towerMoving) {
+    const t = towerMoving; towerMoving = null;
+    if (cat.perch && cat.perch.t === t) leavePerch();
+    t.x = p.x; t.z = p.z; t.group.position.set(p.x, groundY(p.x, p.z), p.z); t.age = 0;
+    selected = 'paw'; refreshUI(); markDirty(); saveGame();
+    toast('🏰 ここに置いたよ');
+    return;
+  }
+  if (!pendingDesign) { selected = 'paw'; refreshUI(); return; }
+  const d = pendingDesign; pendingDesign = null;
+  selected = 'paw'; refreshUI();
+  const t = await placeTower(p.x, p.z, d, 1);
+  if (!t) return;
+  spawnDust(new THREE.Vector3(p.x, groundY(p.x, p.z) + 0.4, p.z), 20, 0xfff3a0, 1.2);
+  const set = Object.entries(designThemeCount(t.d)).filter(([k, v]) => k !== 'basic' && v >= 5).map(([k]) => TOWER_THEMES[k]);
+  toast(set.length ? `🏰 タワーを置いたよ！\n✨「${set.join('・')}」セット！` : '🏰 タワーを置いたよ！タップすると猫がのぼるよ', 2800);
+  markDirty(); saveGame();
+}
+
+// ---------- 工房（組み立て画面） ----------
+const tw = { el: null, design: [], sel: -1, theme: 'basic', editing: null, scale: 1, drag: null };
+function openWorkshop(editing = null) {
+  tw.editing = editing;
+  tw.design = editing ? editing.d.map(p => p.slice()) : [];
+  tw.sel = -1;
+  tw.el = document.getElementById('tw');
+  tw.el.classList.remove('hidden');
+  renderTwTabs(); renderTwPalette(); layoutTwStage(); renderTwStage();
+}
+function closeWorkshop() { document.getElementById('tw').classList.add('hidden'); }
+function layoutTwStage() {
+  const wrap = document.getElementById('twStageWrap');
+  const st = document.getElementById('twStage');
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  tw.scale = Math.min(W / TW_W, H / TW_H);
+  st.style.transform = `scale(${tw.scale})`;
+  st.style.left = ((W - TW_W * tw.scale) / 2) + 'px';
+  st.style.top = ((H - TW_H * tw.scale) / 2) + 'px';
+}
+function renderTwTabs() {
+  document.getElementById('twTabs').innerHTML = Object.entries(TOWER_THEMES).map(([k, n]) =>
+    `<button class="twtab${k === tw.theme ? ' sel' : ''}" data-th="${k}">${esc(n)}</button>`).join('');
+  document.querySelectorAll('.twtab').forEach(b => b.addEventListener('click', () => {
+    tw.theme = b.dataset.th; renderTwTabs(); renderTwPalette();
+  }));
+}
+function renderTwPalette() {
+  const ids = Object.keys(TOWER_PARTS).filter(id => TOWER_PARTS[id][2] === tw.theme)
+    .sort((a, b) => TOWER_CAT_ORDER.indexOf(TOWER_PARTS[a][3]) - TOWER_CAT_ORDER.indexOf(TOWER_PARTS[b][3]));
+  const pal = document.getElementById('twPal');
+  pal.innerHTML = ids.map(id => `<button class="twpart" data-id="${id}"><img src="${towerPartUrl(id)}" alt="" loading="lazy"><span>${TOWER_CATS[TOWER_PARTS[id][3]]}</span></button>`).join('');
+  pal.scrollLeft = 0;
+  pal.querySelectorAll('.twpart').forEach(b => b.addEventListener('click', () => addTwPart(b.dataset.id)));
+}
+function addTwPart(id) {
+  if (tw.design.length >= TW_MAX_PARTS) { toast(`🧩 パーツは${TW_MAX_PARTS}こまでだよ`); return; }
+  const s = twDefScale(id), h = TOWER_PARTS[id][1] * s;
+  // 選んでいるパーツの上にのせる。なければ地面に置く
+  let x = TW_W / 2, y = TW_GROUND;
+  if (tw.sel >= 0) { const q = partBox(tw.design[tw.sel]); x = tw.design[tw.sel][1]; y = Math.max(h + 4, q[1] + 10); }
+  tw.design.push([id, Math.round(x), Math.round(y), s, 0]);
+  tw.sel = tw.design.length - 1;
+  renderTwStage();
+}
+function renderTwStage() {
+  const st = document.getElementById('twStage');
+  st.querySelectorAll('.twp').forEach(e => e.remove());
+  tw.design.forEach((p, i) => {
+    const q = partBox(p);
+    const im = document.createElement('img');
+    im.className = 'twp' + (i === tw.sel ? ' sel' : '');
+    im.src = towerPartUrl(p[0]); im.draggable = false; im.dataset.i = i;
+    twAlphaAt(p[0], 0, 0);
+    Object.assign(im.style, { left: q[0] + 'px', top: q[1] + 'px', width: (q[2] - q[0]) + 'px', height: (q[3] - q[1]) + 'px', zIndex: i + 1, transform: p[4] ? 'scaleX(-1)' : '' });
+    st.appendChild(im);
+  });
+  document.getElementById('twCount').textContent = `${tw.design.length}/${TW_MAX_PARTS}`;
+  document.getElementById('twTools').classList.toggle('off', tw.sel < 0);
+  const set = Object.entries(designThemeCount(tw.design)).filter(([k, v]) => k !== 'basic' && v >= 5).map(([k]) => TOWER_THEMES[k]);
+  document.getElementById('twSet').textContent = set.length ? `✨ ${set.join('・')}セット` : '';
+}
+// パーツの絵のある所だけ当たるようにする（透明な所は うしろのパーツを選べる）
+const _twAlpha = {};
+function twAlphaAt(id, u, v) {
+  let a = _twAlpha[id];
+  if (a === undefined) {
+    _twAlpha[id] = null;
+    towerPartImg(id).then(im => {
+      if (!im) return;
+      const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+      const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+      _twAlpha[id] = { w: c.width, h: c.height, d: x.getImageData(0, 0, c.width, c.height).data };
+    });
+    return 255;
+  }
+  if (!a) return 255;
+  const px = Math.max(0, Math.min(a.w - 1, Math.floor(u * a.w))), py = Math.max(0, Math.min(a.h - 1, Math.floor(v * a.h)));
+  // すこし太らせて判定（細い柱もつかみやすく）
+  let m = 0;
+  for (const [dx, dy] of [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]]) {
+    const xx = Math.max(0, Math.min(a.w - 1, px + dx)), yy = Math.max(0, Math.min(a.h - 1, py + dy));
+    m = Math.max(m, a.d[(yy * a.w + xx) * 4 + 3]);
+  }
+  return m;
+}
+function twHit(sx, sy) {
+  for (let i = tw.design.length - 1; i >= 0; i--) {
+    const p = tw.design[i], q = partBox(p);
+    if (sx < q[0] || sx > q[2] || sy < q[1] || sy > q[3]) continue;
+    let u = (sx - q[0]) / (q[2] - q[0]); const v = (sy - q[1]) / (q[3] - q[1]);
+    if (p[4]) u = 1 - u;
+    if (twAlphaAt(p[0], u, v) > 30) return i;
+  }
+  return -1;
+}
+function twPointerDown(e) {
+  const r = document.getElementById('twStage').getBoundingClientRect();
+  const i = twHit((e.clientX - r.left) / tw.scale, (e.clientY - r.top) / tw.scale);
+  if (i < 0) { tw.sel = -1; renderTwStage(); return; }
+  e.preventDefault();
+  const el = document.querySelector(`.twp[data-i="${i}"]`);
+  tw.sel = i;
+  tw.drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x0: tw.design[i][1], y0: tw.design[i][2], el };
+  document.getElementById('twStage').setPointerCapture(e.pointerId);
+  document.querySelectorAll('.twp').forEach(x => x.classList.toggle('sel', x === el));
+  document.getElementById('twTools').classList.remove('off');
+}
+function twPointerMove(e) {
+  const d = tw.drag;
+  if (!d || d.id !== e.pointerId) return;
+  const p = tw.design[tw.sel];
+  const snap = (v) => Math.round(v / 2) * 2;
+  p[1] = Math.max(-40, Math.min(TW_W + 40, snap(d.x0 + (e.clientX - d.sx) / tw.scale)));
+  p[2] = Math.max(20, Math.min(TW_GROUND, snap(d.y0 + (e.clientY - d.sy) / tw.scale)));   // 地面より下には行かない
+  const q = partBox(p);
+  d.el.style.left = q[0] + 'px'; d.el.style.top = q[1] + 'px';
+}
+function twPointerUp(e) { if (tw.drag && tw.drag.id === e.pointerId) tw.drag = null; }
+function twTool(act) {
+  const i = tw.sel; if (i < 0) return;
+  const p = tw.design[i];
+  if (act === 'big' || act === 'small') {
+    p[3] = Math.max(0.3, Math.min(3.5, Math.round(p[3] * (act === 'big' ? 1.12 : 1 / 1.12) * 100) / 100));
+  } else if (act === 'flip') p[4] = p[4] ? 0 : 1;
+  else if (act === 'front' && i < tw.design.length - 1) { tw.design.splice(i, 1); tw.design.splice(i + 1, 0, p); tw.sel = i + 1; }
+  else if (act === 'back' && i > 0) { tw.design.splice(i, 1); tw.design.splice(i - 1, 0, p); tw.sel = i - 1; }
+  else if (act === 'copy') {
+    if (tw.design.length >= TW_MAX_PARTS) { toast(`🧩 パーツは${TW_MAX_PARTS}こまでだよ`); return; }
+    tw.design.push([p[0], p[1] + 20, p[2], p[3], p[4]]); tw.sel = tw.design.length - 1;
+  }
+  else if (act === 'del') { tw.design.splice(i, 1); tw.sel = -1; }
+  renderTwStage();
+}
+async function finishWorkshop() {
+  const d = cleanDesign(tw.design);
+  if (!d.length) { toast('🧩 パーツをのせてね'); return; }
+  if (!designPerches(d).length) { toast('🐱 猫がのれる「台・ベッド・ハウス・橋」を1つは入れてね'); return; }
+  closeWorkshop();
+  if (tw.editing && towers.includes(tw.editing)) {
+    const t = tw.editing;
+    if (cat.perch && cat.perch.t === t) leavePerch();
+    t.d = d; t.age = 0.3;
+    await buildTowerMesh(t);
+    markDirty(); saveGame();
+    toast('🔧 タワーをなおしたよ');
+    return;
+  }
+  pendingDesign = d; towerMoving = null;
+  selected = 'tower'; refreshUI();
+  toast('🏰 タワーを置く場所をタップしてね');
+}
+function sampleDesign(theme) {
+  // お手本：えらんだテーマのパーツで自動で組む
+  const has = (id) => TOWER_PARTS[id] ? id : null;
+  const pick = (c, n) => has(`${theme}_${c}${n}`) || has(`${theme}_${c}1`);
+  if (theme === 'basic') return [['ladder',95,452,0.95,0],['post_rope',180,416,1,0],['plat_sq',180,462,1,0],['post_pink',180,262,1,0],['plat_round',180,312,1,0],['house_roof',180,180,1,0],['toy_poms',255,272,0.8,0],['bowl',300,466,0.8,0]];
+  const d = [];
+  const add = (id, x, y, s) => { if (id) d.push([id, x, y, s, 0]); };
+  add(pick('floor', 1), 170, 462, 2.4);
+  add(pick('post', 1), 130, 432, 1.55);
+  add(pick('floor', 2), 130, 300, 1.5);
+  add(pick('house', 1), 130, 284, 1.45);
+  add(pick('post', 2), 255, 452, 2.3);
+  add(pick('bed', 1), 255, 320, 1.3);
+  add(pick('top', 1), 255, 222, 1.4);
+  add(pick('stair', 1), 300, 466, 1.2);
+  add(pick('tunnel', 1), 70, 470, 1.3);
+  add(pick('deco', 1), 200, 360, 1.0);
+  return d;
+}
+function initWorkshopUI() {
+  const st = document.getElementById('twStage');
+  st.addEventListener('pointerdown', twPointerDown);
+  st.addEventListener('pointermove', twPointerMove);
+  st.addEventListener('pointerup', twPointerUp);
+  st.addEventListener('pointercancel', twPointerUp);
+  document.querySelectorAll('[data-twt]').forEach(b => b.addEventListener('click', () => twTool(b.dataset.twt)));
+  document.getElementById('twClose').addEventListener('click', closeWorkshop);
+  document.getElementById('twDone').addEventListener('click', finishWorkshop);
+  document.getElementById('twClear').addEventListener('click', () => { tw.design = []; tw.sel = -1; renderTwStage(); });
+  document.getElementById('twSample').addEventListener('click', () => { tw.design = sampleDesign(tw.theme); tw.sel = -1; renderTwStage(); });
+  window.addEventListener('resize', () => { if (!document.getElementById('tw').classList.contains('hidden')) layoutTwStage(); });
+}
+initWorkshopUI();
+
 const SAVE_KEY = 'nekoSumika.save.v1';
 const INBOX_KEY = 'nekoSumika.inbox.v1';   // 花壇を見に行ってもらった種（自分の島にもどったら受け取る）
 let dirty = false, saveTimer = 0;
@@ -1825,6 +2310,7 @@ function saveGame() {
       beds: beds.map(b => [r2(b.x), r2(b.z), b.style]), freeBedUsed,
       decos: decos.map(d => [d.key, r2(d.x), r2(d.z)]), seenDeco: [...seenDeco],
       catType, catName,
+      towers: towers.map(t => [r2(t.x), r2(t.z), t.d]),
       inv, cozy, disc: [...discovered], author, firstDig,
       cat: [r2(cat.pos.x), r2(cat.pos.z)],
     }));
@@ -1902,7 +2388,8 @@ async function gardenUrl() {
   const f = flowers.filter(x => x.bloomed).map(x => [Math.round(x.group.position.x * 20), Math.round(x.group.position.z * 20), x.seed.g, x.seed.n, seedAuthor(x.seed)]);
   const bd = beds.map(b => [Math.round(b.x * 20), Math.round(b.z * 20), b.style]);
   const dc = decos.map(d => [d.key, Math.round(d.x * 20), Math.round(d.z * 20)]);
-  const code = await packGarden({ v: 1, t: seed, a: author, f, bd, dc, ct: catType, cn: catName });
+  const twd = towers.map(t => [Math.round(t.x * 20), Math.round(t.z * 20), t.d]);
+  const code = await packGarden({ v: 1, t: seed, a: author, f, bd, dc, tw: twd, ct: catType, cn: catName });
   return baseUrl() + '?garden=' + code;
 }
 
@@ -2271,8 +2758,13 @@ function pickGround(clientX, clientY) {
 }
 
 function onTap(x, y) {
+  if (!visitMode && selected === 'paw') {
+    const t = pickTower(x, y);
+    if (t) { openTowerMenu(t); return; }
+  }
   const p = pickGround(x, y);
   if (!p) return;
+  if (!visitMode && selected === 'tower') { tapPlaceTower(p); return; }
   if (visitMode) {
     // ほかの人の花壇：花の近くをタップすると、その花の種を1つもらえる
     let best = null, bd = 0.7;
@@ -2387,7 +2879,7 @@ function updateFps(now) {
   if (now - fpsTime >= 500) {
     const fps = Math.round(frames * 1000 / (now - fpsTime));
     frames = 0; fpsTime = now;
-    fpsEl.innerHTML = `試作4<br>FPS ${fps}`;
+    fpsEl.innerHTML = `試作5<br>FPS ${fps}`;
   }
 }
 
@@ -2679,7 +3171,7 @@ function initScenery() {
   for (const m of chunkMeshes) m.receiveShadow = true;
   for (const f of flowers) castShadowsOn(f.group);
   for (const b of beds) { castShadowsOn(b.group); b.group.traverse(o => { if (o.isMesh) o.receiveShadow = true; }); }
-  makeGrass(9000);
+  // makeGrass(9000);  地面の草は表示しない（ユーザー希望）
   makeButterflies(6);
   makeFluff(120);
 }
@@ -2742,6 +3234,7 @@ async function startGame() {
     rebuildAll();
     for (const b of (visitData.bd || []).slice(0, 40)) if (Array.isArray(b)) makeBed(Number(b[0]) / 20, Number(b[1]) / 20, b[2]);
     for (const d of (visitData.dc || []).slice(0, 100)) if (Array.isArray(d) && DECO[d[0]]) placeDeco(d[0], Number(d[1]) / 20, Number(d[2]) / 20, 1);
+    for (const t of (visitData.tw || []).slice(0, 20)) if (Array.isArray(t)) placeTower(Number(t[0]) / 20, Number(t[1]) / 20, t[2]);
     for (const it of (visitData.f || []).slice(0, 200)) {
       if (!Array.isArray(it) || !validGenome(it[2])) continue;
       const s = makeSeed(it[2], 0, { n: clip(it[3], 20) || autoName(it[2]), b: clip(it[4], 12) });
@@ -2773,6 +3266,7 @@ async function startGame() {
       catName = clip(save.catName, 10);
       for (const f of save.flowers || []) if (f.s && validGenome(f.s.g)) plantFlower(f.s, f.x, f.z, f.age || 0);
       if (Array.isArray(save.cat)) cat.pos.set(save.cat[0], 0, save.cat[1]);
+      for (const t of (save.towers || []).slice(0, 20)) if (Array.isArray(t)) placeTower(Number(t[0]) || 0, Number(t[1]) || 0, t[2]);
     } else {
       generateField();
       rebuildAll();
@@ -2827,6 +3321,7 @@ async function startGame() {
     if (wasBusy && cat.state === 'idle') markDirty();
     updateFlowers(dt, time);
     updateDecos(dt, time);
+    updateTowers(dt, time);
     updateScenery(dt, time);
     updateDust(dt);
     updateMarkers(dt);
@@ -2841,7 +3336,7 @@ async function startGame() {
 startGame();
 
 // 確認用（自動テストで使う）
-window.__game = { get digLog() { return digLog; }, scenery, camera, controls, openCatPicker, get catType() { return catType; }, CAT_TYPES, shippoBirth, shippoFromFlowers, pickShippo, seenDeco, decos, placeDeco, DECO, beds, makeBed, bedAt, checkBedPlace, screenOf: (v) => { const q = new THREE.Vector3(v[0], v[1], v[2]).project(camera); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; }, cat, inv, flowers, setTask, selectItem, breed, seedToCode, codeToSeed, gardenUrl, saveGame, plantFlower, makeSeed, discovered, get cozy() { return cozy; }, get visitMode() { return visitMode; } };
+window.__game = { towers, placeTower, openWorkshop, pickTower, climbTower, tw, get selected() { return selected; }, get digLog() { return digLog; }, scenery, camera, controls, openCatPicker, get catType() { return catType; }, CAT_TYPES, shippoBirth, shippoFromFlowers, pickShippo, seenDeco, decos, placeDeco, DECO, beds, makeBed, bedAt, checkBedPlace, screenOf: (v) => { const q = new THREE.Vector3(v[0], v[1], v[2]).project(camera); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; }, cat, inv, flowers, setTask, selectItem, breed, seedToCode, codeToSeed, gardenUrl, saveGame, plantFlower, makeSeed, discovered, get cozy() { return cozy; }, get visitMode() { return visitMode; } };
 </script>
 </body>
 </html>
