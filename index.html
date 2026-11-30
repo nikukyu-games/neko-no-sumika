@@ -141,6 +141,8 @@
     <span>⭐ <span id="cozy">0</span></span>
     <span>🌸 <span id="flowerNum">0</span></span>
     <span>📖 <span id="zukanNum">0</span></span>
+    <span>🪨 <span id="nStone">0</span></span>
+    <span>🪵 <span id="nWood">0</span></span>
   </div>
   <div id="fps">試作4<br>FPS --</div>
 </div>
@@ -171,8 +173,8 @@
     <div class="slot sel" data-item="paw">🐾<div class="label">あるく</div></div>
     <div class="slot" data-item="seed">🌱<div class="label">たね</div><div class="num" id="nSeed">0</div></div>
     <div class="slot" data-item="bed">🧱<div class="label">かだん</div><div class="num" id="nBed"></div></div>
-    <div class="slot disabled" data-item="stone">🪨<div class="label">いし</div><div class="num" id="nStone">0</div></div>
-    <div class="slot disabled" data-item="wood">🪵<div class="label">ふるぎ</div><div class="num" id="nWood">0</div></div>
+    <div class="slot" data-item="fill">🪣<div class="label">うめる</div></div>
+    <div class="slot" data-item="level">🧹<div class="label">ならす</div></div>
   </div>
 </div>
 
@@ -829,7 +831,7 @@ function updateCat(dt, time) {
       cat.actionTime += dt;
       cat.dustTimer -= dt;
       if (cat.dustTimer <= 0) { cat.dustTimer = 0.12; spawnDust(cat.task.point, 5, 0x8a5d36, 0.6); }
-      if (cat.actionTime > 1.0) finishDig();
+      if (cat.actionTime > 1.0) finishGroundWork();
     } else if (cat.state === 'plant') {
       cat.actionTime += dt;
       if (cat.actionTime > 0.8) finishPlant();
@@ -863,7 +865,7 @@ function updateCat(dt, time) {
       cat.dustTimer = 0.12;
       spawnDust(cat.task.point, 5, 0x8a5d36, 0.6);
     }
-    if (cat.actionTime > 1.0) finishDig();
+    if (cat.actionTime > 1.0) finishGroundWork();
   } else if (cat.state === 'plant') {
     cat.actionTime += dt;
     const ph = cat.phase * 9;
@@ -995,6 +997,8 @@ function refreshUI() {
     ? `👆 タップ：「${BED_STYLES[bedStyle].name}」をつくる（${freeBedLeft() ? 'はじめの1つは むりょう' : 'いし' + BED_COST + 'こ'}）`
     : sel
     ? `👆 タップ：花壇の中に「${sel.n}」を植える`
+    : selected === 'fill' ? '👆 タップ：穴をうめる（もう一度押すと あるくに戻る）'
+    : selected === 'level' ? '👆 タップ：まわりを平らにする（タップした高さにそろう）'
     : '👆 タップ：歩く　👇 長押し：掘る　✌️ 2本指：回す・ズーム';
 }
 function selectItem(item) {
@@ -1010,7 +1014,12 @@ function selectItem(item) {
     openBedPicker();
     return;
   }
-  if (item === 'stone' || item === 'wood') { toast('🔨 つくる機能は、このあと作ります'); return; }
+  if (item === 'fill' || item === 'level') {
+    if (selected === item) { selected = 'paw'; refreshUI(); return; }
+    selected = item; refreshUI();
+    toast(item === 'fill' ? '🪣 うめたい穴をタップしてね' : '🧹 平らにしたい場所をタップしてね（タップした高さにそろうよ）');
+    return;
+  }
   selected = 'paw';
   refreshUI();
 }
@@ -1052,6 +1061,11 @@ function carveSphere(cxv, cyv, czv, r, rebuild = true) {
 }
 
 const r2 = (v) => Math.round(v * 100) / 100;
+function finishGroundWork() {
+  if (cat.task && cat.task.mode === 'fill') return finishFill();
+  if (cat.task && cat.task.mode === 'level') return finishLevel();
+  return finishDig();
+}
 function finishDig() {
   const p = cat.task.point;
   const gy = groundY(p.x, p.z);
@@ -1086,6 +1100,127 @@ function finishDig() {
   }
   markDirty();
   refreshUI();
+}
+
+// =====================================================================
+// うめる・ならす（庭づくりのための地面いじり）
+// =====================================================================
+const FILL_R = DIG_R + 0.7;     // うめる大きさ（マス）
+const LEVEL_R = 1.5;            // ならす半径（ワールド単位）
+
+// 変えたマスのまわりのチャンクだけ作り直す
+function rebuildRange(xmin, xmax, ymin, ymax, zmin, zmax) {
+  const c0x = Math.max(0, Math.floor((xmin - 2) / CS)), c1x = Math.min(CX - 1, Math.floor((xmax + 1) / CS));
+  const c0y = Math.max(0, Math.floor((ymin - 2) / CS)), c1y = Math.min(CY - 1, Math.floor((ymax + 1) / CS));
+  const c0z = Math.max(0, Math.floor((zmin - 2) / CS)), c1z = Math.min(CZ - 1, Math.floor((zmax + 1) / CS));
+  for (let cz = c0z; cz <= c1z; cz++)
+    for (let cy = c0y; cy <= c1y; cy++)
+      for (let cx = c0x; cx <= c1x; cx++) rebuildChunk(cx, cy, cz);
+}
+
+// うめる：球の中を土にする。ただし、もとの地面の高さまで（それより高くは盛らない）
+function fillSphere(cxv, cyv, czv, r, rebuild = true) {
+  const xmin = Math.max(1, Math.floor(cxv - r - 1)), xmax = Math.min(NX - 2, Math.ceil(cxv + r + 1));
+  const ymin = Math.max(1, Math.floor(cyv - r - 1)), ymax = Math.min(NY - 2, Math.ceil(cyv + r + 1));
+  const zmin = Math.max(1, Math.floor(czv - r - 1)), zmax = Math.min(NZ - 2, Math.ceil(czv + r + 1));
+  let changed = false;
+  for (let z = zmin; z <= zmax; z++)
+    for (let x = xmin; x <= xmax; x++) {
+      const top = surfaceH[x + NX * z];
+      for (let y = ymin; y <= ymax; y++) {
+        const add = r - Math.hypot(x - cxv, y - cyv, z - czv);
+        const val = Math.min(add, top - y, 4);
+        const i = idx(x, y, z);
+        if (val > field[i] + 0.01) { field[i] = val; changed = true; }
+      }
+    }
+  if (changed && rebuild) rebuildRange(xmin, xmax, ymin, ymax, zmin, zmax);
+  return changed;
+}
+
+// ならす：まるい範囲を、指定した高さの平らな地面にする（高い所はけずり、低い所は埋める）
+function levelArea(cxv, czv, tyv, rv, rebuild = true) {
+  tyv = Math.min(NY - 3, Math.max(MIN_DIG_Y + 1, tyv));
+  const xmin = Math.max(1, Math.floor(cxv - rv - 2)), xmax = Math.min(NX - 2, Math.ceil(cxv + rv + 2));
+  const zmin = Math.max(1, Math.floor(czv - rv - 2)), zmax = Math.min(NZ - 2, Math.ceil(czv + rv + 2));
+  let changed = false;
+  for (let z = zmin; z <= zmax; z++)
+    for (let x = xmin; x <= xmax; x++) {
+      const d = Math.hypot(x - cxv, z - czv);
+      const inner = rv * 0.65;
+      const w = d <= inner ? 1 : Math.max(0, 1 - (d - inner) / (rv - inner + 1.5));   // ふちはなだらかに
+      if (w <= 0) continue;
+      for (let y = MIN_DIG_Y; y <= NY - 2; y++) {
+        const i = idx(x, y, z);
+        const target = Math.max(-4, Math.min(4, tyv - y));
+        const nv = field[i] * (1 - w) + target * w;
+        if (Math.abs(nv - field[i]) > 0.005) { field[i] = nv; changed = true; }
+      }
+      const k = x + NX * z;
+      surfaceH[k] = surfaceH[k] * (1 - w) + tyv * w;   // ここが新しい地面（草の色になる）
+    }
+  if (changed && rebuild) rebuildRange(xmin, xmax, MIN_DIG_Y, NY - 2, zmin, zmax);
+  return changed;
+}
+
+// 草をもう一度生やす（地面を直した場所）
+let grassOrig = null;   // 生やした時の草の位置（行列）
+function regrowGrass(x, z, r) {
+  const g = scenery.grass;
+  if (!g || !grassOrig) return;
+  let changed = false;
+  for (let i = 0; i < scenery.grassMax; i++) {
+    const ox = grassOrig[i * 16 + 12], oz = grassOrig[i * 16 + 14];
+    if ((ox - x) ** 2 + (oz - z) ** 2 > r * r) continue;
+    _gm.fromArray(grassOrig, i * 16);
+    _gm.decompose(_gp, _gq, _gs);
+    if (isGrassy(_gp.x, _gp.z)) { _gp.y = groundY(_gp.x, _gp.z) - 0.02; }
+    else _gs.set(0, 0, 0);
+    _gm.compose(_gp, _gq, _gs);
+    g.setMatrixAt(i, _gm);
+    changed = true;
+  }
+  if (changed) g.instanceMatrix.needsUpdate = true;
+}
+
+function afterGroundChange(x, z, r) {
+  for (const f of flowers) f.group.position.y = plantY(f.group.position.x, f.group.position.z);
+  for (const d of decos) d.group.position.y = groundY(d.x, d.z);
+  regrowGrass(x, z, r);
+}
+
+function finishFill() {
+  const p = cat.task.point;
+  cat.task = null; cat.state = 'idle';
+  const vx = (p.x - world.position.x) / S, vz = (p.z - world.position.z) / S;
+  const vy = (groundY(p.x, p.z) - world.position.y) / S;
+  if (!fillSphere(vx, vy + 0.4, vz, FILL_R)) { toast('🌱 ここはもう うまっているよ'); return; }
+  digLog.push(['f', r2(vx), r2(vy + 0.4), r2(vz)]);
+  afterGroundChange(p.x, p.z, FILL_R * S + 0.6);
+  spawnDust(new THREE.Vector3(p.x, groundY(p.x, p.z), p.z), 12, 0x8a5d36, 0.6);
+  markDirty();
+}
+
+function finishLevel() {
+  const p = cat.task.point;
+  cat.task = null; cat.state = 'idle';
+  const vx = (p.x - world.position.x) / S, vz = (p.z - world.position.z) / S;
+  const ty = cat.task0Y;                       // タップした場所の高さにそろえる
+  if (!levelArea(vx, vz, ty, LEVEL_R / S)) { toast('🌿 ここはもう 平らだよ'); return; }
+  digLog.push(['l', r2(vx), r2(vz), r2(ty), r2(LEVEL_R / S)]);
+  afterGroundChange(p.x, p.z, LEVEL_R + 1.2);
+  spawnDust(new THREE.Vector3(p.x, groundY(p.x, p.z), p.z), 14, 0x8a5d36, 0.7);
+  markDirty();
+}
+
+// 保存してある地面いじりを、順番にやり直す（掘る・うめる・ならす）
+function replayGround(ops) {
+  for (const d of ops) {
+    if (typeof d[0] === 'number') carveSphere(d[0], d[1], d[2], DIG_R, false);
+    else if (d[0] === 'f') fillSphere(d[1], d[2], d[3], FILL_R, false);
+    else if (d[0] === 'l') levelArea(d[1], d[2], d[3], d[4], false);
+    digLog.push(d);
+  }
 }
 
 // =====================================================================
@@ -2160,6 +2295,13 @@ function onTap(x, y) {
     setTask('walk', p);
     return;
   }
+  if (selected === 'fill' || selected === 'level') {
+    if (bedAt(p.x, p.z, selected === 'level' ? 1.3 : 0.9)) { toast('🌷 花壇のそばは さわらないよ'); return; }
+    spawnMarker(p, selected === 'fill' ? 0x8a5d36 : 0xe8d27a);
+    setTask('dig', p, { mode: selected });
+    cat.task0Y = (p.y - world.position.y) / S;
+    return;
+  }
   if (selected === 'deco') {
     if (bedAt(p.x, p.z, 0.2)) { toast('🌷 ねこ植物は花壇の外に植えよう'); return; }
     spawnMarker(p, 0xffb3d9);
@@ -2398,6 +2540,7 @@ function makeGrass(count) {
   }
   mesh.count = n;
   mesh.frustumCulled = false;
+  grassOrig = new Float32Array(mesh.instanceMatrix.array.slice(0, n * 16));
   scene.add(mesh);
   scenery.grass = mesh;
   scenery.grassMax = n;
@@ -2613,7 +2756,7 @@ async function startGame() {
     if (save) {
       seed = save.t;
       generateField();
-      for (const d of save.digs || []) { carveSphere(d[0], d[1], d[2], DIG_R, false); digLog.push(d); }
+      replayGround(save.digs || []);
       rebuildAll();
       Object.assign(inv, { seeds: save.inv?.seeds || [], stone: save.inv?.stone || 0, wood: save.inv?.wood || 0 });
       for (const k of Object.keys(DECO)) { inv.plants[k] = Number(save.inv?.plants?.[k]) || 0; if (inv.plants[k]) seenDeco.add(k); }
@@ -2698,7 +2841,7 @@ async function startGame() {
 startGame();
 
 // 確認用（自動テストで使う）
-window.__game = { scenery, camera, controls, openCatPicker, get catType() { return catType; }, CAT_TYPES, shippoBirth, shippoFromFlowers, pickShippo, seenDeco, decos, placeDeco, DECO, beds, makeBed, bedAt, checkBedPlace, screenOf: (v) => { const q = new THREE.Vector3(v[0], v[1], v[2]).project(camera); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; }, cat, inv, flowers, setTask, selectItem, breed, seedToCode, codeToSeed, gardenUrl, saveGame, plantFlower, makeSeed, discovered, get cozy() { return cozy; }, get visitMode() { return visitMode; } };
+window.__game = { get digLog() { return digLog; }, scenery, camera, controls, openCatPicker, get catType() { return catType; }, CAT_TYPES, shippoBirth, shippoFromFlowers, pickShippo, seenDeco, decos, placeDeco, DECO, beds, makeBed, bedAt, checkBedPlace, screenOf: (v) => { const q = new THREE.Vector3(v[0], v[1], v[2]).project(camera); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; }, cat, inv, flowers, setTask, selectItem, breed, seedToCode, codeToSeed, gardenUrl, saveGame, plantFlower, makeSeed, discovered, get cozy() { return cozy; }, get visitMode() { return visitMode; } };
 </script>
 </body>
 </html>
