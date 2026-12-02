@@ -377,9 +377,9 @@ function buildRoom() {
   const floor = new THREE.Mesh(new THREE.BoxGeometry(N, 0.2, N), [side, side, new THREE.MeshLambertMaterial({ map: ft }), side, side, side]);
   floor.position.y = -0.1; floor.receiveShadow = true; g.add(floor);
   const wt = wallTex(home.wall); wt.wrapS = wt.wrapT = THREE.RepeatWrapping;
-  const wmat = () => { const t = wt.clone(); t.needsUpdate = true; t.repeat.set(N / 1.3, H / 1.3); return new THREE.MeshLambertMaterial({ map: t }); };
+  const wmat = (k = 1) => { const t = wt.clone(); t.needsUpdate = true; t.repeat.set(N / 1.3, H / 1.3); return new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(k, k, k) }); };   // ライトの向きに左右されず、選んだ色そのままに
   const edge = new THREE.MeshLambertMaterial({ color: 0xb98a5c });
-  const wl = new THREE.Mesh(new THREE.BoxGeometry(T, H, N + T), [wmat(), edge, edge, edge, edge, edge]); wl.position.set(-N / 2 - T / 2, H / 2, -T / 2); wl.receiveShadow = true; g.add(wl);
+  const wl = new THREE.Mesh(new THREE.BoxGeometry(T, H, N + T), [wmat(0.93), edge, edge, edge, edge, edge]); wl.position.set(-N / 2 - T / 2, H / 2, -T / 2); wl.receiveShadow = true; g.add(wl);
   const wr = new THREE.Mesh(new THREE.BoxGeometry(N, H, T), [edge, edge, edge, edge, wmat(), edge]); wr.position.set(0, H / 2, -N / 2 - T / 2); wr.receiveShadow = true; g.add(wr);
   const sk = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const s1 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, N), sk); s1.position.set(-N / 2 + 0.03, 0.07, 0); g.add(s1);
