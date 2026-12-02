@@ -121,7 +121,7 @@ input[type=text]{width:100%;box-sizing:border-box;font:inherit;font-size:16px;pa
 <div id="bottom" class="panel">
   <div id="hint"></div>
   <div class="row" id="roomBtns"><button id="grow">🔨 広げる</button><button id="addTw">🏰 タワー工房</button><button id="deco">🎨 かべ・床</button></div>
-  <div class="row" id="moveBar" style="display:none"><button id="moveCancel" class="danger">↩️ もどす</button><button id="moveOk">✅ ここに置く</button></div>
+  <div class="row" id="moveBar" style="display:none"><button id="moveCancel" class="danger">↩️ もどす</button><button id="rotL">↺ 向き</button><button id="rotR">向き ↻</button><button id="moveOk">✅ ここに置く</button></div>
   <div class="row" id="tripBtns" style="display:none"><button id="landBtn">🐾 おりる</button><button id="boatBtn">⛵ 船にもどる</button><button id="goHome">🏠 部屋にかえる</button></div>
 </div>
 <script type="module">
@@ -159,7 +159,7 @@ let saveTimer = null;
 function saveHome() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    home.towers = roomTowers.map(t => [r2(t.x), r2(t.z), t.d]);
+    home.towers = roomTowers.map(t => [r2(t.x), r2(t.z), t.d, r2(t.rot || 0)]);
     home.cat = [r2(rc.x), r2(rc.z)];
     try { localStorage.setItem(HOME_KEY, JSON.stringify(home)); } catch (e) { console.warn(e); }
   }, 200);
@@ -383,36 +383,75 @@ function buildRoom() {
   const wt = wallTex(home.wall); wt.wrapS = wt.wrapT = THREE.RepeatWrapping;
   const wmat = (k = 1) => { const t = wt.clone(); t.needsUpdate = true; t.repeat.set(N / 1.3, H / 1.3); return new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(k, k, k) }); };   // ライトの向きに左右されず、選んだ色そのままに
   const edge = new THREE.MeshLambertMaterial({ color: 0xb98a5c });
-  const wl = new THREE.Mesh(new THREE.BoxGeometry(T, H, N + T), [wmat(0.93), edge, edge, edge, edge, edge]); wl.position.set(-N / 2 - T / 2, H / 2, -T / 2); wl.receiveShadow = true; g.add(wl);
-  const wr = new THREE.Mesh(new THREE.BoxGeometry(N, H, T), [edge, edge, edge, edge, wmat(), edge]); wr.position.set(0, H / 2, -N / 2 - T / 2); wr.receiveShadow = true; g.add(wr);
   const sk = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  const s1 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, N), sk); s1.position.set(-N / 2 + 0.03, 0.07, 0); g.add(s1);
-  const s2 = new THREE.Mesh(new THREE.BoxGeometry(N, 0.14, 0.06), sk); s2.position.set(0, 0.07, -N / 2 + 0.03); g.add(s2);
-  // 窓（外の空）
   const win = ctex(256, 256, (x, w, h) => { const gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#7cc4f2'); gr.addColorStop(1, '#d8f0ff'); x.fillStyle = gr; x.fillRect(0, 0, w, h); x.fillStyle = '#fff'; [[60, 70, 26], [90, 60, 30], [120, 75, 22], [180, 140, 18], [205, 132, 22]].forEach(([a, b, r]) => { x.beginPath(); x.arc(a, b, r, 0, 7); x.fill(); }); x.fillStyle = '#8fcf6a'; x.beginPath(); x.ellipse(128, 250, 170, 60, 0, 0, 7); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 14; x.strokeRect(7, 7, w - 14, h - 14); x.lineWidth = 8; x.beginPath(); x.moveTo(w / 2, 0); x.lineTo(w / 2, h); x.moveTo(0, h / 2); x.lineTo(w, h / 2); x.stroke(); });
-  const wm = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshBasicMaterial({ map: win })); wm.position.set(N * 0.15, 1.5, -N / 2 + 0.01); g.add(wm);
-  const sill = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.18), new THREE.MeshLambertMaterial({ color: 0xfff6ea })); sill.position.set(N * 0.15, 0.88, -N / 2 + 0.09); g.add(sill);
-  if (N >= 6) {   // 広い部屋には2つめの窓
-    const wm2 = wm.clone(); wm2.rotation.y = Math.PI / 2; wm2.position.set(-N / 2 + 0.01, 1.5, N * 0.1); g.add(wm2);
-    const sl2 = sill.clone(); sl2.rotation.y = Math.PI / 2; sl2.position.set(-N / 2 + 0.09, 0.88, N * 0.1); g.add(sl2);
-  }
+  const winMat = new THREE.MeshBasicMaterial({ map: win }), sillMat = new THREE.MeshLambertMaterial({ color: 0xfff6ea });
+  // 4面のかべ。カメラから見て奥の面だけ表示する（部屋を回しても中が見える）
+  room.walls = [];
+  const SIDES = [
+    { nx: 1, nz: 0, k: 0.93, mat: 0 },    // 左のかべ（x がマイナス側、内側は +x 向き）
+    { nx: -1, nz: 0, k: 0.93, mat: 1 },   // 右のかべ
+    { nx: 0, nz: 1, k: 1, mat: 4 },       // 奥のかべ
+    { nx: 0, nz: -1, k: 1, mat: 5 },      // 手前のかべ
+  ];
+  SIDES.forEach((sd, n) => {
+    const wg = new THREE.Group();
+    const alongX = sd.nz !== 0;
+    const mats = [edge, edge, edge, edge, edge, edge]; mats[sd.mat] = wmat(sd.k);
+    const wall = new THREE.Mesh(alongX ? new THREE.BoxGeometry(N + 2 * T, H, T) : new THREE.BoxGeometry(T, H, N + 2 * T), mats);
+    wall.position.set(-sd.nx * (N / 2 + T / 2), H / 2, -sd.nz * (N / 2 + T / 2)); wall.receiveShadow = true; wg.add(wall);
+    const skirt = new THREE.Mesh(alongX ? new THREE.BoxGeometry(N, 0.14, 0.06) : new THREE.BoxGeometry(0.06, 0.14, N), sk);
+    skirt.position.set(-sd.nx * (N / 2 - 0.03), 0.07, -sd.nz * (N / 2 - 0.03)); wg.add(skirt);
+    if (n === 0 ? N >= 6 : true) {   // 窓（左のかべは広い部屋だけ）
+      const off = n === 2 ? N * 0.15 : n === 0 ? N * 0.1 : -N * 0.15;
+      const wm = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), winMat);
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.18), sillMat);
+      wm.rotation.y = Math.atan2(sd.nx, sd.nz); sill.rotation.y = wm.rotation.y;
+      const px = alongX ? off : -sd.nx * (N / 2 - 0.01), pz = alongX ? -sd.nz * (N / 2 - 0.01) : off;
+      wm.position.set(px, 1.5, pz);
+      sill.position.set(alongX ? off : -sd.nx * (N / 2 - 0.09), 0.88, alongX ? -sd.nz * (N / 2 - 0.09) : off);
+      wg.add(wm, sill);
+    }
+    g.add(wg); room.walls.push({ g: wg, ...sd });
+  });
   // （床の丸いラグは なし）
-  const d = 20; rCam.position.set(Math.sin(ISO_YAW) * d, d * 0.82, Math.cos(ISO_YAW) * d); rCam.lookAt(0, 0.6, 0);
+  updateRoomCam();
   resize();
   for (const t of roomTowers) { clampTower(t); t.g.position.set(t.x, 0, t.z); }
   rc.x = Math.max(-N / 2 + 0.35, Math.min(N / 2 - 0.35, rc.x)); rc.z = Math.max(-N / 2 + 0.35, Math.min(N / 2 - 0.35, rc.z)); rc.tx = rc.x; rc.tz = rc.z;
 }
 const camRight = new THREE.Vector3(Math.cos(ISO_YAW), 0, -Math.sin(ISO_YAW));
+// 部屋のカメラ（回転・ズーム・かたむき）
+const rcv = { yaw: ISO_YAW, zoom: 1, tilt: 0 };
+function updateRoomCam() {
+  const pitch = Math.max(0.35, Math.min(1.3, 0.687 + rcv.tilt)), d = 25.9;
+  rCam.position.set(Math.sin(rcv.yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(rcv.yaw) * Math.cos(pitch) * d);
+  rCam.lookAt(0, 0.6, 0);
+  rCam.zoom = 1 / rcv.zoom; rCam.updateProjectionMatrix();
+  camRight.set(Math.cos(rcv.yaw), 0, -Math.sin(rcv.yaw));
+  const sx = Math.sin(rcv.yaw), cz = Math.cos(rcv.yaw);
+  for (const w of room.walls || []) w.g.visible = (w.nx * sx + w.nz * cz) > 0.08;   // カメラの反対側（奥）のかべだけ
+}
+// タワーの向き：t.rot（ラジアン、左右60°まで）。0 はカメラに正面。
+// 絵のタワーなので、部屋を回してもカメラの方を向く（横から見て消えないように）
+const TW_ROT_MAX = Math.PI / 3;
+const towerAng = (t) => rcv.yaw + (t.rot || 0);
+function towerSide(t) {   // タワーの「カメラ側」の向き
+  const a = towerAng(t), nx = Math.sin(a), nz = Math.cos(a);
+  const sgn = (nx * Math.sin(rcv.yaw) + nz * Math.cos(rcv.yaw)) >= 0 ? 1 : -1;
+  return [nx * sgn, nz * sgn];
+}
 const roomTowers = [];
 // タワーが かべ・部屋の外にはみ出ないように（板はカメラに正面を向けて立つので、ななめの幅で考える）
 function clampTower(t) {
-  const N = home.size, hw = t.halfW * Math.SQRT1_2 + 0.12, m = 0.3;
-  t.x = Math.max(-N / 2 + Math.max(hw, m), Math.min(N / 2 - Math.max(hw, m), t.x));
-  t.z = Math.max(-N / 2 + Math.max(hw, m), Math.min(N / 2 - Math.max(hw, m), t.z));
+  const N = home.size, m = 0.3;
+  const ex = Math.max(m, t.halfW + 0.12), ez = ex;   // どの向きでも かべにささらない幅
+  t.x = Math.max(-N / 2 + ex, Math.min(N / 2 - ex, t.x));
+  t.z = Math.max(-N / 2 + ez, Math.min(N / 2 - ez, t.z));
 }
-async function addRoomTower(d, x, z) {
+async function addRoomTower(d, x, z, rot = 0) {
   d = cleanDesign(d); if (!d.length) return null;
-  const t = { x, z, d, g: new THREE.Group(), mesh: null, per: [], halfW: 0.5, age: 1 };
+  const t = { x, z, d, rot: Number(rot) || 0, g: new THREE.Group(), mesh: null, per: [], halfW: 0.5, age: 1 };
   roomTowers.push(t);
   room.scene.add(t.g);
   await buildRoomTowerMesh(t);
@@ -457,34 +496,38 @@ function freeSpot(halfW) {
 const rCat = makeCat(0.95);
 room.scene.add(rCat.root, rCat.shadow);
 const rc = { x: 0.6, z: 0.9, tx: 0.6, tz: 0.9, state: 'idle', idle: 0, perch: null, phase: 0, face: 1, go: null, lastI: -1 };
-function perchPos(t, i) { const p = t.per[i]; return new THREE.Vector3(t.x + camRight.x * p.r + Math.sin(ISO_YAW) * 0.1, p.u, t.z + camRight.z * p.r + Math.cos(ISO_YAW) * 0.1); }
+function perchPos(t, i) {
+  const p = t.per[i], a = towerAng(t), [fx, fz] = towerSide(t);
+  return new THREE.Vector3(t.x + Math.cos(a) * p.r + fx * 0.1, p.u, t.z - Math.sin(a) * p.r + fz * 0.1);
+}
 function climb(t) {
   if (!t.per.length) { toast('🤔 のれる台やハウスがないみたい'); return; }
   const i = (rc.perch && rc.perch.t === t) ? (rc.perch.i + 1) % t.per.length : 0;
   if (rc.perch) { const from = rCat.root.position.clone(); rc.perch = { t, i, k: 0, from }; return; }
-  rc.tx = t.x + Math.sin(ISO_YAW) * (t.halfW * 0.4 + 0.35); rc.tz = t.z + Math.cos(ISO_YAW) * (t.halfW * 0.4 + 0.35);
-  const N = home.size; rc.tx = Math.min(N / 2 - 0.3, rc.tx); rc.tz = Math.min(N / 2 - 0.3, rc.tz);
+  { const [fx, fz] = towerSide(t); rc.tx = t.x + fx * (t.halfW * 0.4 + 0.35); rc.tz = t.z + fz * (t.halfW * 0.4 + 0.35); }
+  const N = home.size; rc.tx = Math.max(-N / 2 + 0.3, Math.min(N / 2 - 0.3, rc.tx)); rc.tz = Math.max(-N / 2 + 0.3, Math.min(N / 2 - 0.3, rc.tz));
   rc.state = 'walk'; rc.go = { t, i };
 }
 function leavePerch() {
   if (!rc.perch) return;
   const t = rc.perch.t; rc.perch = null;
   const N = home.size;
-  rc.x = Math.min(N / 2 - 0.3, t.x + Math.sin(ISO_YAW) * (t.halfW * 0.4 + 0.35)); rc.z = Math.min(N / 2 - 0.3, t.z + Math.cos(ISO_YAW) * (t.halfW * 0.4 + 0.35));
+  const [fx, fz] = towerSide(t);
+  rc.x = Math.max(-N / 2 + 0.3, Math.min(N / 2 - 0.3, t.x + fx * (t.halfW * 0.4 + 0.35))); rc.z = Math.max(-N / 2 + 0.3, Math.min(N / 2 - 0.3, t.z + fz * (t.halfW * 0.4 + 0.35)));
 }
 
 // ---------- タワーを動かす ----------
 let moving = null;   // { t, x0, z0, drag }
 function startMove(t, drag = false) {
   if (rc.perch && rc.perch.t === t) leavePerch();
-  moving = { t, x0: t.x, z0: t.z, drag };
+  moving = { t, x0: t.x, z0: t.z, rot0: t.rot || 0, drag };
   $('moveBar').style.display = 'flex'; $('roomBtns').style.display = 'none';
   setHint();
 }
 function endMove(ok) {
   if (!moving) return;
   const t = moving.t;
-  if (!ok) { t.x = moving.x0; t.z = moving.z0; t.g.position.set(t.x, 0, t.z); }
+  if (!ok) { t.x = moving.x0; t.z = moving.z0; t.rot = moving.rot0; t.g.position.set(t.x, 0, t.z); }
   moving = null;
   $('moveBar').style.display = 'none'; $('roomBtns').style.display = 'flex';
   setHint();
@@ -494,16 +537,23 @@ function moveTowerTo(p) {
   const t = moving.t; t.x = p.x; t.z = p.z; clampTower(t); t.g.position.set(t.x, 0.06, t.z);
 }
 $('moveOk').onclick = () => endMove(true);
+function rotateTower(t, da) {
+  const r = Math.round(((t.rot || 0) + da) / (Math.PI / 12)) * (Math.PI / 12);
+  if (Math.abs(r) > TW_ROT_MAX + 1e-6) { toast('↺↻ 向きは左右60°まで'); return; }
+  t.rot = r;
+}
+$('rotL').onclick = () => { if (moving) rotateTower(moving.t, Math.PI / 12); };
+$('rotR').onclick = () => { if (moving) rotateTower(moving.t, -Math.PI / 12); };
 $('moveCancel').onclick = () => endMove(false);
 function openTowerMenu(t) {
   openModal('🏰 キャットタワー', `
     <p class="note">パーツ ${t.d.length}こ　のれる場所 ${t.per.length}か所</p>
     <div class="row"><button id="tmClimb">🐱 ${esc(home.catName || 'ねこ')}をのぼらせる</button></div>
-    <div class="row"><button id="tmMove">↔️ うごかす</button><button id="tmEdit">🔧 なおす</button></div>
+    <div class="row"><button id="tmMove">↔️ うごかす・向き</button><button id="tmEdit">🔧 なおす</button></div>
     <div class="row"><button id="tmDel" class="danger">📦 しまう</button></div>
     <p class="note">タワーを長押しして、そのまま指を動かしても うごかせるよ。</p>`);
   $('tmClimb').onclick = () => { closeModal(); climb(t); };
-  $('tmMove').onclick = () => { closeModal(); startMove(t); toast('↔️ 指でなぞって動かしてね'); };
+  $('tmMove').onclick = () => { closeModal(); startMove(t); toast('↔️ 指でなぞって動かしてね\n↺↻ で向きをかえられるよ'); };
   $('tmEdit').onclick = () => { closeModal(); openWorkshop(t); };
   const del = $('tmDel');
   del.onclick = () => { if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'ほんとうに しまう？'; return; } closeModal(); removeRoomTower(t); saveHome(); toast('📦 タワーをしまったよ'); };
@@ -973,7 +1023,7 @@ let view = 'room';
 function setHint() {
   const h = $('hint');
   if (view === 'room') {
-    h.innerHTML = moving ? '↔️ 指でなぞって タワーを動かしてね' : `👆 床：あるく　🏰 タワーをタップ：メニュー／長押し：うごかす<br>部屋 ${home.size}×${home.size}`;
+    h.innerHTML = moving ? '↔️ 指でなぞって動かす　↺↻ 向きをかえる' : `👆 床：あるく　🏰 タップ：メニュー／長押し：うごかす<br>✌️ 2本指：部屋を回す・ズーム　部屋 ${home.size}×${home.size}`;
   } else if (lc.ic) h.innerHTML = `👆 タップ：あるく　👇 長押し：掘る（${lc.ic.name}）<br>✌️ 2本指：ズーム・回転・かたむき`;
   else h.innerHTML = '👆 島をタップ：船で行く　🐾 着いたら「おりる」で探検<br>✌️ 2本指：ズーム・回転・かたむき';
 }
@@ -984,7 +1034,7 @@ function setView(v) {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('sel', b.dataset.v === v));
   $('roomBtns').style.display = v === 'room' ? 'flex' : 'none';
   $('tripBtns').style.display = v === 'trip' ? 'flex' : 'none';
-  $('camPad').style.display = v === 'trip' ? 'grid' : 'none';
+  $('camPad').style.display = 'grid';
   updateTripBtns(); setHint(); resize();
 }
 function refreshStatus() {
@@ -1009,25 +1059,27 @@ function roomTowerAt(cx, cy) {
 }
 // たびのカメラ：2本指でズーム・回転・かたむき（ボタンでも）
 const tcv = { yaw: 0, zoom: 1, tilt: 0 };
-const clampCam = () => { tcv.zoom = Math.max(0.35, Math.min(1.7, tcv.zoom)); tcv.tilt = Math.max(-0.5, Math.min(0.45, tcv.tilt)); };
+const cv = () => view === 'room' ? rcv : tcv;
+const clampCam = () => { tcv.zoom = Math.max(0.35, Math.min(1.7, tcv.zoom)); tcv.tilt = Math.max(-0.5, Math.min(0.45, tcv.tilt)); rcv.zoom = Math.max(0.4, Math.min(1.5, rcv.zoom)); rcv.tilt = Math.max(-0.33, Math.min(0.6, rcv.tilt)); };
 const pts = new Map();
 let gest = null;
 function gestInfo() { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), ang: Math.atan2(b.y - a.y, b.x - a.x), my: (a.y + b.y) / 2 }; }
-canvas.addEventListener('wheel', (e) => { if (view !== 'trip') return; e.preventDefault(); tcv.zoom *= Math.exp(e.deltaY * 0.0012); clampCam(); }, { passive: false });
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); cv().zoom *= Math.exp(e.deltaY * 0.0012); clampCam(); }, { passive: false });
 document.querySelectorAll('#camPad button').forEach(b => b.addEventListener('click', () => {
-  const k = b.dataset.cam;
-  if (k === 'in') tcv.zoom /= 1.2; else if (k === 'out') tcv.zoom *= 1.2;
-  else if (k === 'left') tcv.yaw -= Math.PI / 8; else if (k === 'right') tcv.yaw += Math.PI / 8;
-  else if (k === 'up') tcv.tilt += 0.12; else if (k === 'down') tcv.tilt -= 0.12;
-  else { tcv.yaw = 0; tcv.zoom = 1; tcv.tilt = 0; }
+  const k = b.dataset.cam, c = cv();
+  if (k === 'in') c.zoom /= 1.2; else if (k === 'out') c.zoom *= 1.2;
+  else if (k === 'left') c.yaw -= Math.PI / 8; else if (k === 'right') c.yaw += Math.PI / 8;
+  else if (k === 'up') c.tilt += 0.12; else if (k === 'down') c.tilt -= 0.12;
+  else { c.yaw = c === rcv ? ISO_YAW : 0; c.zoom = 1; c.tilt = 0; }
   clampCam();
 }));
 let press = null;
 canvas.addEventListener('pointerdown', (e) => {
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (view === 'trip' && pts.size === 2) {   // 2本指：タップ・長押しはやめてカメラ操作
+  if (pts.size === 2) {   // 2本指：タップ・長押しはやめてカメラ操作
     if (press) { clearTimeout(press.timer); press = null; }
-    gest = { ...gestInfo(), zoom: tcv.zoom, yaw: tcv.yaw, tilt: tcv.tilt };
+    if (moving) moving.drag = false;
+    const c = cv(); gest = { ...gestInfo(), zoom: c.zoom, yaw: c.yaw, tilt: c.tilt };
     return;
   }
   if (press || gest) return;
@@ -1039,10 +1091,11 @@ canvas.addEventListener('pointermove', (e) => {
   if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (gest && pts.size >= 2) {
     const g = gestInfo();
-    tcv.zoom = gest.zoom * gest.d / Math.max(20, g.d);
+    const c = cv();
+    c.zoom = gest.zoom * gest.d / Math.max(20, g.d);
     let da = g.ang - gest.ang; da = Math.atan2(Math.sin(da), Math.cos(da));
-    tcv.yaw = gest.yaw - da;
-    tcv.tilt = gest.tilt + (gest.my - g.my) * 0.004;
+    c.yaw = gest.yaw - da;
+    c.tilt = gest.tilt + (gest.my - g.my) * 0.004;
     clampCam(); return;
   }
   if (!press || e.pointerId !== press.id) return;
@@ -1159,7 +1212,8 @@ function poseFor(cat, moving_, phase, idle, jump, dig) {
 }
 function tickRoom(dt) {
   rc.phase += dt;
-  rCat.root.rotation.y = ISO_YAW;
+  updateRoomCam();
+  rCat.root.rotation.y = rcv.yaw;   // 猫はいつもカメラを向く
   if (rc.perch) {
     const pc = rc.perch;
     if (!roomTowers.includes(pc.t) || !pc.t.per[pc.i]) { rc.perch = null; }
@@ -1189,6 +1243,7 @@ function tickRoom(dt) {
     poseFor(rCat, rc.state === 'walk', rc.phase, rc.idle, false, false);
   }
   rCat.flip.scale.x = rc.face;
+  for (const t of roomTowers) t.g.rotation.y = rcv.yaw - ISO_YAW + (t.rot || 0);   // カメラの方を向く＋えらんだ向き
   for (const t of roomTowers) if (t.age < 1) { t.age = Math.min(1, t.age + dt * 2.5); const k = smooth(t.age); t.g.scale.set(k, k, k); }
   renderer.render(room.scene, rCam);
 }
@@ -1269,7 +1324,7 @@ rc.x = rc.tx = Number(home.cat?.[0]) || 0.6; rc.z = rc.tz = Number(home.cat?.[1]
 buildRoom();
 loadCatTextures();
 (async () => {
-  if (home.towers.length) for (const t of home.towers.slice(0, 30)) { if (Array.isArray(t)) await addRoomTower(t[2], Number(t[0]) || 0, Number(t[1]) || 0); }
+  if (home.towers.length) for (const t of home.towers.slice(0, 30)) { if (Array.isArray(t)) await addRoomTower(t[2], Number(t[0]) || 0, Number(t[1]) || 0, Math.max(-TW_ROT_MAX, Math.min(TW_ROT_MAX, Number(t[3]) || 0))); }
   else if (!localStorage.getItem(HOME_KEY)) {   // はじめての部屋には、小さなタワーを1つ
     await addRoomTower([['post_rope', 180, 416, 1, 0], ['plat_sq', 180, 462, 1, 0], ['plat_round', 180, 312, 1, 0], ['toy_poms', 245, 272, 0.8, 0]], -1, -1);
     saveHome();
@@ -1279,7 +1334,7 @@ setView('room'); refreshStatus(); tick();
 $('loading').remove();
 if (!home.catType) openCatPicker(true, () => { saveHome(); toast('🐾 ようこそ！ ⛵「たび」で島を掘って、部屋を広げよう', 3200); });
 else toast(`🐾 おかえり、${home.catName || 'ねこ'}！`);
-window.__g = { tcv, home, roomTowers, addRoomTower, startMove, endMove, moveTowerTo, setView, trip, sailTo, landOn, backToBoat, startDig, lc, bt, rc, openWorkshop, tw, onTap, onLong };
+window.__g = { tcv, rcv, rotateTower, home, roomTowers, addRoomTower, startMove, endMove, moveTowerTo, setView, trip, sailTo, landOn, backToBoat, startDig, lc, bt, rc, openWorkshop, tw, onTap, onLong };
 
 </script>
 </body></html>
