@@ -49,6 +49,9 @@ input[type=text]{width:100%;box-sizing:border-box;font:inherit;font-size:16px;pa
 .bagrow{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px dashed #d8b88f;font-size:13px}
 .bagrow span:first-child{flex:none;min-width:7em}.bagrow .sub{flex:1;font-size:11px;opacity:.7}.bagrow b{margin-left:auto}
 .log{font-size:12px;line-height:1.7;max-height:140px;overflow:auto}
+#camPad{position:fixed;right:10px;top:calc(env(safe-area-inset-top,0px) + 240px);display:grid;grid-template-columns:repeat(2,40px);gap:6px;z-index:5}
+#camPad button{width:40px;height:40px;padding:0;font-size:18px;border-radius:12px;background:linear-gradient(#f3dfc2,#e2c29a);color:#4a3626;border-color:#9a6a3d;box-shadow:0 3px 0 #7a5230}
+#camPad button[data-cam=reset]{grid-column:span 2;width:auto;font-size:14px}
 #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:bold;background:#f6ead8;z-index:50}
 .twpart.lock img{filter:grayscale(1) brightness(1.15);opacity:.45}
   /* キャットタワー工房 */
@@ -98,6 +101,7 @@ input[type=text]{width:100%;box-sizing:border-box;font:inherit;font-size:16px;pa
   <button class="mbtn" id="btnSet">⚙️<span>せってい</span></button>
 </div>
 <div id="toast" class="panel"></div>
+<div id="camPad" style="display:none"><button data-cam="in">＋</button><button data-cam="out">－</button><button data-cam="left">↺</button><button data-cam="right">↻</button><button data-cam="up">⤒</button><button data-cam="down">⤓</button><button data-cam="reset">⟲</button></div>
 <div id="modal" class="modal hidden"><div class="sheet panel"><div class="mhead"><span id="mtitle"></span><button id="mclose">✕</button></div><div id="mbody"></div></div></div>
 <div id="tw" class="hidden">
   <div id="twHead"><div class="ttl">🏰 キャットタワー工房<small>おためし版：パーツは使いほうだい。パーツをタップで追加、ドラッグで移動</small></div><button id="twClose">✕</button></div>
@@ -392,8 +396,7 @@ function buildRoom() {
     const wm2 = wm.clone(); wm2.rotation.y = Math.PI / 2; wm2.position.set(-N / 2 + 0.01, 1.5, N * 0.1); g.add(wm2);
     const sl2 = sill.clone(); sl2.rotation.y = Math.PI / 2; sl2.position.set(-N / 2 + 0.09, 0.88, N * 0.1); g.add(sl2);
   }
-  const rug = new THREE.Mesh(new THREE.CircleGeometry(Math.min(1.3, N * 0.25), 40), new THREE.MeshLambertMaterial({ map: ctex(256, 256, (x) => { const c = ['#f2b8a0', '#fbe3c8', '#f2b8a0', '#fbe3c8', '#e99a80']; for (let i = 0; i < 5; i++) { x.fillStyle = c[i]; x.beginPath(); x.arc(128, 128, 128 - i * 24, 0, 7); x.fill(); } }) }));
-  rug.rotation.x = -Math.PI / 2; rug.position.set(N * 0.12, 0.005, N * 0.12); rug.receiveShadow = true; g.add(rug);
+  // （床の丸いラグは なし）
   const d = 20; rCam.position.set(Math.sin(ISO_YAW) * d, d * 0.82, Math.cos(ISO_YAW) * d); rCam.lookAt(0, 0.6, 0);
   resize();
   for (const t of roomTowers) { clampTower(t); t.g.position.set(t.x, 0, t.z); }
@@ -971,8 +974,8 @@ function setHint() {
   const h = $('hint');
   if (view === 'room') {
     h.innerHTML = moving ? '↔️ 指でなぞって タワーを動かしてね' : `👆 床：あるく　🏰 タワーをタップ：メニュー／長押し：うごかす<br>部屋 ${home.size}×${home.size}`;
-  } else if (lc.ic) h.innerHTML = `👆 タップ：あるく　👇 長押し：掘る（${lc.ic.name}）`;
-  else h.innerHTML = '👆 島をタップ：船で行く　🐾 着いたら「おりる」で探検';
+  } else if (lc.ic) h.innerHTML = `👆 タップ：あるく　👇 長押し：掘る（${lc.ic.name}）<br>✌️ 2本指：ズーム・回転・かたむき`;
+  else h.innerHTML = '👆 島をタップ：船で行く　🐾 着いたら「おりる」で探検<br>✌️ 2本指：ズーム・回転・かたむき';
 }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setView(b.dataset.v));
 function setView(v) {
@@ -981,6 +984,7 @@ function setView(v) {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('sel', b.dataset.v === v));
   $('roomBtns').style.display = v === 'room' ? 'flex' : 'none';
   $('tripBtns').style.display = v === 'trip' ? 'flex' : 'none';
+  $('camPad').style.display = v === 'trip' ? 'grid' : 'none';
   updateTripBtns(); setHint(); resize();
 }
 function refreshStatus() {
@@ -1003,19 +1007,51 @@ function roomTowerAt(cx, cy) {
   }
   return null;
 }
+// たびのカメラ：2本指でズーム・回転・かたむき（ボタンでも）
+const tcv = { yaw: 0, zoom: 1, tilt: 0 };
+const clampCam = () => { tcv.zoom = Math.max(0.35, Math.min(1.7, tcv.zoom)); tcv.tilt = Math.max(-0.5, Math.min(0.45, tcv.tilt)); };
+const pts = new Map();
+let gest = null;
+function gestInfo() { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), ang: Math.atan2(b.y - a.y, b.x - a.x), my: (a.y + b.y) / 2 }; }
+canvas.addEventListener('wheel', (e) => { if (view !== 'trip') return; e.preventDefault(); tcv.zoom *= Math.exp(e.deltaY * 0.0012); clampCam(); }, { passive: false });
+document.querySelectorAll('#camPad button').forEach(b => b.addEventListener('click', () => {
+  const k = b.dataset.cam;
+  if (k === 'in') tcv.zoom /= 1.2; else if (k === 'out') tcv.zoom *= 1.2;
+  else if (k === 'left') tcv.yaw -= Math.PI / 8; else if (k === 'right') tcv.yaw += Math.PI / 8;
+  else if (k === 'up') tcv.tilt += 0.12; else if (k === 'down') tcv.tilt -= 0.12;
+  else { tcv.yaw = 0; tcv.zoom = 1; tcv.tilt = 0; }
+  clampCam();
+}));
 let press = null;
 canvas.addEventListener('pointerdown', (e) => {
-  if (press) return;
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (view === 'trip' && pts.size === 2) {   // 2本指：タップ・長押しはやめてカメラ操作
+    if (press) { clearTimeout(press.timer); press = null; }
+    gest = { ...gestInfo(), zoom: tcv.zoom, yaw: tcv.yaw, tilt: tcv.tilt };
+    return;
+  }
+  if (press || gest) return;
   press = { id: e.pointerId, x: e.clientX, y: e.clientY, fired: false };
   if (view === 'room' && moving) { moving.drag = true; const p = roomFloorAt(e.clientX, e.clientY); if (p) moveTowerTo(p); canvas.setPointerCapture(e.pointerId); return; }
   press.timer = setTimeout(() => { if (press && !press.fired) { press.fired = true; onLong(press.x, press.y); } }, 420);
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (gest && pts.size >= 2) {
+    const g = gestInfo();
+    tcv.zoom = gest.zoom * gest.d / Math.max(20, g.d);
+    let da = g.ang - gest.ang; da = Math.atan2(Math.sin(da), Math.cos(da));
+    tcv.yaw = gest.yaw - da;
+    tcv.tilt = gest.tilt + (gest.my - g.my) * 0.004;
+    clampCam(); return;
+  }
   if (!press || e.pointerId !== press.id) return;
   if (view === 'room' && moving && moving.drag) { const p = roomFloorAt(e.clientX, e.clientY); if (p) moveTowerTo(p); return; }
   if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > 12) clearTimeout(press.timer);
 });
 const endPress = (e) => {
+  pts.delete(e.pointerId);
+  if (gest) { if (pts.size < 2) gest = pts.size ? gest : null; if (!pts.size) gest = null; return; }
   if (!press || e.pointerId !== press.id) return;
   clearTimeout(press.timer);
   if (view === 'room' && moving) { if (moving.drag) { moving.drag = false; moving.t.g.position.y = 0; } press = null; return; }
@@ -1204,8 +1240,14 @@ function tickTrip(dt, t) {
   // カメラ：島の上では猫に寄る
   const focus = lc.ic ? lCat.root.position : boat.position;
   camT.lerp(_v.set(focus.x, 0, focus.z), Math.min(1, dt * 2.5));
-  if (lc.ic) { tCam.position.set(camT.x + 2.6, 13.5, camT.z + 6.8); tCam.lookAt(camT.x, 1, camT.z - 0.4); }   // 島の上：上から見て木にかくれにくく
-  else { tCam.position.set(camT.x + 7, 12.5, camT.z + 14); tCam.lookAt(camT.x, 0, camT.z - 2.5); }
+  {
+    // 島の上は上から近く、海では引いて見る。ユーザーのズーム・回転・かたむきをのせる
+    const base = lc.ic ? { d: 14.6, p: 1.02, y: 0.35, ly: 1 } : { d: 21.8, p: 0.61, y: 0.4, ly: 0 };
+    const zz = tcv.zoom * (lc.ic ? 1 : 1.15), pitch = Math.max(0.25, Math.min(1.45, base.p + tcv.tilt)), yaw = base.y + tcv.yaw;
+    const d = base.d * zz, hz = Math.cos(pitch) * d;
+    tCam.position.set(camT.x + Math.sin(yaw) * hz, base.ly + Math.sin(pitch) * d, camT.z + Math.cos(yaw) * hz);
+    tCam.lookAt(camT.x, base.ly, camT.z);
+  }
   tSun.position.set(camT.x + 20, 30, camT.z + 10); tSun.target.position.set(camT.x, 0, camT.z);
   renderer.render(trip.scene, tCam);
 }
@@ -1237,7 +1279,7 @@ setView('room'); refreshStatus(); tick();
 $('loading').remove();
 if (!home.catType) openCatPicker(true, () => { saveHome(); toast('🐾 ようこそ！ ⛵「たび」で島を掘って、部屋を広げよう', 3200); });
 else toast(`🐾 おかえり、${home.catName || 'ねこ'}！`);
-window.__g = { home, roomTowers, addRoomTower, startMove, endMove, moveTowerTo, setView, trip, sailTo, landOn, backToBoat, startDig, lc, bt, rc, openWorkshop, tw, onTap, onLong };
+window.__g = { tcv, home, roomTowers, addRoomTower, startMove, endMove, moveTowerTo, setView, trip, sailTo, landOn, backToBoat, startDig, lc, bt, rc, openWorkshop, tw, onTap, onLong };
 
 </script>
 </body></html>
