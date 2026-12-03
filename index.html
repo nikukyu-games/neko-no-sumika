@@ -869,12 +869,15 @@ const sail = new THREE.Mesh(sailG, toonMat(0xfffaf0, { side: THREE.DoubleSide })
 const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.25), toonMat(0xe8735a, { side: THREE.DoubleSide })); flag.userData.noInk = true; flag.position.set(0.2, 2.45, -0.5); boat.add(flag);
 const tCat = makeCat(0.9); tCat.root.position.set(0, 0.4, 0.35); boat.add(tCat.root);
 // Blenderで作った肉球の船に入れかえる（読みこめたら）
-gltf.load('models/props/ship.glb', (g) => {
-  const ship = toonify(g.scene, 0.028);
-  ship.position.y = -0.22;
+gltf.load('models/props/toy_ship.glb', (g) => {
+  // もらった船のモデル（Tripo製をBlenderで向き・大きさ・絵の大きさを調整）
+  const ship = g.scene;
+  ship.traverse(o => { if (o.isMesh) { const m = o.material; o.material = toonMat(0xffffff, { map: m.map || null }); o.castShadow = true; o.receiveShadow = true; } });
+  inkAll(ship, 0.007);   // こまかいモデルなので線は細く
+  ship.position.y = -0.35;
   for (const c of boat.children.slice()) if (c !== tCat.root) boat.remove(c);
   boat.add(ship);
-  tCat.root.position.set(0.3, 0.38, 0.6);   // かんぱんの上（マストの前）
+  tCat.root.position.set(-0.3, 0.24, -0.3);   // かんぱんの上（小屋の前）
 }, undefined, () => {});
 inkAll(boat, 0.04);
 trip.scene.add(boat);
