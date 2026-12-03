@@ -132,6 +132,7 @@ input[type=text]{width:100%;box-sizing:border-box;font:inherit;font-size:16px;pa
 // =====================================================================
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clip = (str, n) => String(str || '').slice(0, n);
@@ -696,15 +697,15 @@ $('deco').onclick = () => {
 // =====================================================================
 const trip = { scene: new THREE.Scene(), islands: [], clouds: [] };
 const tCam = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
-trip.scene.background = ctex(4, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#9fd6ee'); g.addColorStop(0.5, '#e3f3ef'); g.addColorStop(1, '#fff0d8'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
-trip.scene.fog = new THREE.Fog(0xf3efdc, 42, 105);
+trip.scene.background = ctex(4, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#4fb2f0'); g.addColorStop(0.5, '#bfe9fb'); g.addColorStop(1, '#fff4dc'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
+trip.scene.fog = new THREE.Fog(0xd6f1fb, 45, 110);
 trip.scene.add(new THREE.HemisphereLight(0xfff4e0, 0x8fb8c0, 1.6));
 const tSun = new THREE.DirectionalLight(0xffe2b8, 1.7);
 tSun.position.set(20, 30, 10); tSun.castShadow = true; tSun.shadow.mapSize.set(2048, 2048);
 Object.assign(tSun.shadow.camera, { left: -25, right: 25, top: 25, bottom: -25, far: 120 });
 trip.scene.add(tSun, tSun.target);
 const seaGeo = new THREE.PlaneGeometry(240, 240, 60, 60); seaGeo.rotateX(-Math.PI / 2);
-const sea = new THREE.Mesh(seaGeo.toNonIndexed(), toonMat(0x7fcfdc, { transparent: true, opacity: 0.96 }));
+const sea = new THREE.Mesh(seaGeo.toNonIndexed(), toonMat(0x4fd3ea, { transparent: true, opacity: 0.96 }));   // 見本の絵のような明るい水色
 sea.receiveShadow = true; trip.scene.add(sea);
 const seaPos = sea.geometry.attributes.position; const seaB = seaPos.array.slice();
 const lowMat = (c) => toonMat(c);   // 絵本風（イラストのような段のある影）
@@ -795,21 +796,68 @@ function island(o) {
   foam.rotation.x = -Math.PI / 2; foam.position.y = 0.06; g.add(foam);
   let s = o.seed * 97; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   const obst = [];   // 猫が通れない所（木・岩など）
+  const things = [];
   (o.things || []).forEach(([fn, n, soft]) => { for (let i = 0; i < n; i++) {
     let a, d, tries = 0;
     do { a = rnd() * Math.PI * 2; d = 0.6 + Math.sqrt(rnd()) * R * 0.62; tries++; }
     while (tries < 8 && (o.hill && Math.hypot(Math.cos(a) * d - R * 0.15, Math.sin(a) * d + R * 0.2) < R * 0.55 || (o.extra && Math.hypot(Math.cos(a) * d + 0.6, Math.sin(a) * d + 0.7) < 1.3) || Math.abs(Math.sin(a) * d - R * 0.8) < 0.5 && Math.abs(Math.cos(a) * d) < 0.8));
-    const m = fn(i); m.position.set(Math.cos(a) * d, H, Math.sin(a) * d); m.rotation.y = rnd() * 6; g.add(m); if (!m.userData.soft) obst.push([m.position.x, m.position.z, 0.32]);
+    const m = fn(i); m.position.set(Math.cos(a) * d, H, Math.sin(a) * d); m.rotation.y = rnd() * 6; g.add(m); things.push(m); if (!m.userData.soft) obst.push([m.position.x, m.position.z, 0.32]);
   } });
   if (o.extra) { o.extra(g, H); obst.push([-0.6, -0.7, 1.0]); }
   if (o.hill) obst.push([R * 0.15, -R * 0.2, R * 0.55]);
   const lb = labelSprite(o.name); lb.position.y = H + (o.hill || 0) + 2.4; g.add(lb);
   inkAll(g, 0.06);   // 絵本風のふちどり
   g.position.set(o.x, 0, o.z); trip.scene.add(g);
-  const ic = { ...o, g, H, top, foam, label: lb, obst, holes: [] };
+  const ic = { ...o, g, H, top, foam, label: lb, obst, things, holes: [] };
   trip.islands.push(ic); return ic;
 }
 ISLANDS.forEach(island);
+
+// ---------- Blenderで作った小物（ヤシ・石のアーチ・滝・ほらあな・岩…）と船 ----------
+const gltf = new GLTFLoader();
+const PROP_CACHE = {};
+function toonify(root, inkTh) {
+  const list = [];
+  root.traverse(o => { if (o.isMesh) list.push(o); });
+  for (const o of list) {
+    const m = o.material;
+    const flat = !!m.map || (m.transparent && m.opacity < 1);   // 絵のある板（ほ・はた）や水
+    o.material = toonMat(m.color.getHex(), { map: m.map || null, transparent: m.transparent, opacity: m.opacity, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity || 1, side: flat ? THREE.DoubleSide : THREE.FrontSide });
+    o.castShadow = !m.transparent; o.receiveShadow = true;
+    if (flat || m.emissiveIntensity > 0.5 && m.emissive && m.emissive.getHex() !== 0) o.userData.noInk = true;
+  }
+  if (inkTh) inkAll(root, inkTh);
+  return root;
+}
+function loadProp(name) {
+  return PROP_CACHE[name] || (PROP_CACHE[name] = new Promise((res) => gltf.load('models/props/' + name + '.glb', (g) => res(toonify(g.scene, 0.022)), undefined, () => res(null))));
+}
+// 島ごとの置き方 [名前, x, z, 向き(ラジアン), 大きさ, 通れない半径]。null の向きは 島の外向き
+const ISLAND_PROPS = {
+  home:   [['palm', 1.7, 0.6, 0.4, 1, 0.35], ['palm', -1.9, 1.0, 2.0, 0.85, 0.35], ['crate', 0.6, -1.6, 0.3, 1, 0.35], ['barrel', 1.1, -1.5, 0, 1, 0.3]],
+  flower: [['arch', -1.4, 1.2, 0.5, 1, 0.5], ['hibiscus', 1.6, 1.4, 0, 1.2, 0.3], ['hibiscus', -2.4, -0.4, 1, 1.1, 0.3], ['palm', 2.4, 0.1, 1.2, 0.9, 0.35]],
+  forest: [['waterfall', 1.8, 2.6, null, 1.1, 0.8], ['rock3', -2.4, 1.6, 0.6, 1, 0.5], ['rock1', 2.9, 0.8, 1.3, 1, 0.4]],
+  rock:   [['arch', -0.9, 1.8, 0.2, 1.1, 0.5], ['cave', 1.7, 1.0, null, 1, 0.8], ['pillar', -2.2, 0.6, 0.4, 1, 0.3], ['pillar', 0.4, 2.4, 1.1, 0.9, 0.3], ['stairs', -2.0, -1.2, 0.8, 1, 0.5]],
+  snow:   [['rock2', 1.9, 1.6, 0.3, 1, 0.35], ['rock1', -2.1, 1.3, 1.4, 1, 0.4]],
+  kinoko: [['cave', -1.2, 1.4, null, 0.9, 0.7], ['rock3', 1.6, 1.3, 0.2, 0.9, 0.45]],
+  sakura: [['waterfall', -1.6, 2.2, null, 1, 0.8], ['pillar', 1.7, 1.2, 0.4, 0.9, 0.3]],
+  marine: [['palm', 1.5, 1.2, 0.2, 1, 0.35], ['barrel', 0.6, 1.9, 0, 1, 0.3], ['barrel', 1.0, 2.1, 1, 1, 0.3], ['crate', 1.9, -0.2, 0.6, 1, 0.35]],
+};
+async function placeIslandProps(ic) {
+  const list = ISLAND_PROPS[ic.id] || [];
+  for (const [name, x, z, rot, scl, rad] of list) {
+    if (Math.hypot(x, z) > ic.r * 0.85) continue;
+    const src = await loadProp(name); if (!src) continue;
+    const m = src.clone(true);
+    m.scale.setScalar(scl);
+    m.rotation.y = rot == null ? Math.atan2(x, z) : rot;
+    m.position.set(x, islandY(ic, x, z) - ic.g.position.y - 0.03, z);
+    // 重なる木や花はどける
+    for (const t of ic.things.slice()) if (Math.hypot(t.position.x - x, t.position.z - z) < rad + 0.45) { ic.g.remove(t); ic.things.splice(ic.things.indexOf(t), 1); const k = ic.obst.findIndex(o => o[0] === t.position.x && o[1] === t.position.z); if (k >= 0) ic.obst.splice(k, 1); }
+    ic.g.add(m); ic.obst.push([x, z, rad * scl]);
+  }
+}
+trip.islands.forEach(ic => placeIslandProps(ic));
 for (let i = 0; i < 11; i++) { const g = new THREE.Group(); for (let k = 0; k < 4; k++) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(1 + Math.random() * 0.8, 0), toonMat(0xffffff)); m.position.set(k * 1.3 - 2, Math.random() * 0.6, Math.random() - 0.5); g.add(m); } g.position.set(Math.random() * 100 - 50, 11 + Math.random() * 4, Math.random() * 70 - 50); g.userData.v = 0.3 + Math.random() * 0.4; inkAll(g, 0.05); trip.scene.add(g); trip.clouds.push(g); }
 // 船
 const boat = new THREE.Group();
@@ -820,6 +868,14 @@ const sailG = new THREE.BufferGeometry(); sailG.setAttribute('position', new THR
 const sail = new THREE.Mesh(sailG, toonMat(0xfffaf0, { side: THREE.DoubleSide })); sail.userData.noInk = true; sail.castShadow = true; boat.add(sail);
 const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.25), toonMat(0xe8735a, { side: THREE.DoubleSide })); flag.userData.noInk = true; flag.position.set(0.2, 2.45, -0.5); boat.add(flag);
 const tCat = makeCat(0.9); tCat.root.position.set(0, 0.4, 0.35); boat.add(tCat.root);
+// Blenderで作った肉球の船に入れかえる（読みこめたら）
+gltf.load('models/props/ship.glb', (g) => {
+  const ship = toonify(g.scene, 0.028);
+  ship.position.y = -0.22;
+  for (const c of boat.children.slice()) if (c !== tCat.root) boat.remove(c);
+  boat.add(ship);
+  tCat.root.position.set(0.3, 0.38, 0.6);   // かんぱんの上（マストの前）
+}, undefined, () => {});
 inkAll(boat, 0.04);
 trip.scene.add(boat);
 const bt = { x: 1.2, z: 13, tx: 1.2, tz: 13, yaw: Math.PI, moving: false, dest: null, at: null };
