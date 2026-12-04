@@ -54,6 +54,8 @@ input[type=text]{width:100%;box-sizing:border-box;font:inherit;font-size:16px;pa
 #camPad button{width:40px;height:40px;padding:0;font-size:18px;border-radius:12px;background:linear-gradient(#f3dfc2,#e2c29a);color:#4a3626;border-color:#9a6a3d;box-shadow:0 3px 0 #7a5230}
 #camPad button[data-cam=reset]{grid-column:span 2;width:auto;font-size:14px}
 #paper{position:fixed;inset:0;pointer-events:none;z-index:1;mix-blend-mode:multiply;opacity:.55}
+.dtabs{display:flex;gap:4px;overflow-x:auto;margin:4px 0 8px;scrollbar-width:none}
+.dtabs .twtab{flex:none}
 #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:bold;background:#f6ead8;z-index:50}
 .twpart.lock img{filter:grayscale(1) brightness(1.15);opacity:.45}
   /* キャットタワー工房 */
@@ -463,6 +465,11 @@ const DECO_TYPES = {
   clock:      { n: '時計', ic: '🕰️', hw: 0.25, y: [1.0, 2.2] },
   lamp:       { n: 'かべのランプ', ic: '💡', hw: 0.16, y: [0.9, 2.1] },
 };
+// もらった絵（パステル・カラフル・水玉・北欧和モダン）
+const PIC_EXTRA = [["pastel01","pastel","ねこ",0.614],["pastel02","pastel","ふくろう",0.614],["pastel03","pastel","ぞう",0.614],["pastel04","pastel","うさぎ",0.614],["pastel05","pastel","ライオン",0.617],["pastel06","pastel","くじら",0.619],["pastel07","pastel","花の木",0.617],["pastel08","pastel","小鳥",0.617],["pastel09","pastel","しか",0.617],["pastel10","pastel","お花",0.617],["color01","color","ねこ",0.657],["color02","color","ふくろう",0.652],["color04","color","ぞう",0.655],["color05","color","うさぎ",0.657],["color06","color","ライオン",0.667],["color07","color","くじら",0.664],["color08","color","いのちの木",0.693],["color09","color","インコ",0.669],["color10","color","しか",0.671],["dot01","dot","かぼちゃ（黄）",0.74],["dot02","dot","にこにこねこ",0.755],["dot03","dot","きのこ",0.767],["dot04","dot","赤い花",0.769],["dot05","dot","月と2ひき",0.757],["dot06","dot","黄色いねこ",0.764],["dot07","dot","ハート",0.776],["dot08","dot","かぼちゃ（赤）",0.788],["dot09","dot","ちょうちょ",0.79],["dot10","dot","金魚",0.781],["mod01","mod","太陽とアーチ",0.764],["mod02","mod","葉っぱ",0.767],["mod03","mod","波と山",0.776],["mod04","mod","かたち",0.771],["mod05","mod","ねこの線画",0.779],["mod06","mod","円（墨）",0.784],["mod07","mod","筆あと",0.777],["mod08","mod","金の月と桜",0.782],["mod09","mod","三角",0.776],["mod10","mod","マーブル",0.789]];
+const PIC_CATS = { base: '窓・小物', soft: 'やさしい絵', pastel: 'パステル', color: 'カラフル', dot: '水玉', mod: '北欧・和モダン' };
+for (const k of Object.keys(DECO_TYPES)) DECO_TYPES[k].cat = DECO_TYPES[k].img ? 'soft' : 'base';
+for (const [id, cat, n, ar] of PIC_EXTRA) DECO_TYPES[id] = { n, ic: '🖼', hw: Math.max(0.3, 0.95 * ar / 2), y: [0.8, 2.0], img: 1, ar, cat, str: cat === 'dot' || cat === 'mod' };
 const DEFAULT_WALL_DECO = [
   { t: 'window', w: 2, f: 0.15, y: 1.5 }, { t: 'window', w: 1, f: -0.15, y: 1.5 }, { t: 'window', w: 3, f: -0.15, y: 1.5 },
   { t: 'pic_cat1', w: 2, f: -0.28, y: 1.6 }, { t: 'pic_moon', w: 0, f: -0.3, y: 1.6 }, { t: 'pic_sakura', w: 3, f: 0.25, y: 1.6 },
@@ -541,8 +548,9 @@ function buildDeco(it, idx, c) {
   } else if (it.t === 'roundwin') {
     const wm = new THREE.Mesh(new THREE.CircleGeometry(0.36, 24), c.winMat); wm.userData.noInk = true; wm.position.z = 0.02; g.add(wm);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.05, 6, 24), toonMat(0xe6a93a)); rim.position.z = 0.03; g.add(rim);
-  } else if (D.img) {   // ひも付きの額（画像）
-    const m = plane(0.78, 0.78 * 398 / 328, new THREE.MeshBasicMaterial({ map: picImgTex(it.t), transparent: true, alphaTest: 0.1 })); m.position.set(0, 0.08, 0.02); g.add(m);
+  } else if (D.img) {   // 額の絵（画像）
+    const ar = D.ar || 328 / 398, hh = 0.95, ww = hh * ar;
+    const m = plane(ww, hh, new THREE.MeshBasicMaterial({ map: picImgTex(it.t), transparent: true, alphaTest: 0.1 })); m.position.set(0, (D.ar && !D.str) ? 0 : 0.08, 0.02); g.add(m);
   } else if (it.t === 'photo') {
     const m = plane(0.75, 0.6, new THREE.MeshBasicMaterial({ map: photoTex(it.img || '') })); m.position.z = 0.02; g.add(m);
   } else if (it.t === 'shelf') {
@@ -594,17 +602,25 @@ function placeDecoAt(hit) {
   decoMode = null; buildRoom(); saveHome(); setDecoUI();
   toast('🖼 かべにかざったよ');
 }
+let decoTab = 'base';
 function openDecoPalette() {
-  openModal('🖼 かべにかざる', `<p class="note">えらんでから、かざりたい かべをタップしてね。</p><div class="swgrid">${Object.entries(DECO_TYPES).map(([k, d]) => `<button class="swatch" data-deco="${k}"><i style="display:flex;align-items:center;justify-content:center;font-size:22px;${d.img ? `background:#fff url(images/deco/${k}.webp) center/contain no-repeat;height:44px` : 'background:#fff'}">${d.img ? '' : d.ic}</i><span>${esc(d.n)}</span></button>`).join('')}</div>
+  openModal('🖼 かべにかざる', `<p class="note">えらんでから、かざりたい かべをタップしてね。</p>
+    <div id="decoTabs" class="dtabs">${Object.entries(PIC_CATS).map(([k, n]) => `<button class="twtab${k === decoTab ? ' sel' : ''}" data-dtab="${k}">${esc(n)}</button>`).join('')}</div>
+    <div class="swgrid" id="decoGrid"></div>
     <p class="note">置いたかざりは タップすると うごかす・しまうができるよ。</p><input type="file" id="photoIn" accept="image/*" style="display:none">`);
-  document.querySelectorAll('[data-deco]').forEach(b => b.onclick = () => {
-    const k = b.dataset.deco;
-    if (k === 'photo') {
-      if ((home.wallDeco || []).filter(o => o.t === 'photo').length >= 6) { toast('📷 写真は6まいまでだよ'); return; }
-      $('photoIn').click(); return;
-    }
-    closeModal(); decoMode = { add: k }; setDecoUI();
-  });
+  const grid = () => {
+    $('decoGrid').innerHTML = Object.entries(DECO_TYPES).filter(([, d]) => d.cat === decoTab).map(([k, d]) => `<button class="swatch" data-deco="${k}"><i style="display:flex;align-items:center;justify-content:center;font-size:22px;${d.img ? `background:#fff url(images/deco/${k}.webp) center/contain no-repeat;height:52px` : 'background:#fff'}">${d.img ? '' : d.ic}</i><span>${esc(d.n)}</span></button>`).join('');
+    document.querySelectorAll('[data-deco]').forEach(b => b.onclick = () => {
+      const k = b.dataset.deco;
+      if (k === 'photo') {
+        if ((home.wallDeco || []).filter(o => o.t === 'photo').length >= 6) { toast('📷 写真は6まいまでだよ'); return; }
+        $('photoIn').click(); return;
+      }
+      closeModal(); decoMode = { add: k }; setDecoUI();
+    });
+  };
+  document.querySelectorAll('[data-dtab]').forEach(b => b.onclick = () => { decoTab = b.dataset.dtab; document.querySelectorAll('[data-dtab]').forEach(x => x.classList.toggle('sel', x === b)); grid(); });
+  grid();
   $('photoIn').onchange = (e) => {
     const file = e.target.files && e.target.files[0]; if (!file) return;
     const im = new Image();
