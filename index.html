@@ -163,6 +163,7 @@ function loadHome() {
   home.parts = Array.isArray(home.parts) ? home.parts.filter(id => TOWER_PARTS[id]) : [];
   home.towers = Array.isArray(home.towers) ? home.towers : [];
   home.log = Array.isArray(home.log) ? home.log.slice(-20) : [];
+  if (!Array.isArray(home.floorItems)) home.floorItems = [{ t: 'food01', x: 1.1, z: -1.2 }, { t: 'toilet01', x: -1.2, z: 1.1 }];   // はじめから ごはん台とトイレ
   if (Array.isArray(home.wallDeco)) home.wallDeco = home.wallDeco.filter(d => d && typeof d === 'object').map(d => ({ ...d, t: PIC_ALIAS[d.t] || d.t }));
 }
 let saveTimer = null;
@@ -467,7 +468,72 @@ const DECO_TYPES = {
 };
 // もらった絵（パステル・カラフル・水玉・北欧和モダン）
 const PIC_EXTRA = [["pastel01","pastel","ねこ",0.614],["pastel02","pastel","ふくろう",0.614],["pastel03","pastel","ぞう",0.614],["pastel04","pastel","うさぎ",0.614],["pastel05","pastel","ライオン",0.617],["pastel06","pastel","くじら",0.619],["pastel07","pastel","花の木",0.617],["pastel08","pastel","小鳥",0.617],["pastel09","pastel","しか",0.617],["pastel10","pastel","お花",0.617],["color01","color","ねこ",0.657],["color02","color","ふくろう",0.652],["color04","color","ぞう",0.655],["color05","color","うさぎ",0.657],["color06","color","ライオン",0.667],["color07","color","くじら",0.664],["color08","color","いのちの木",0.693],["color09","color","インコ",0.669],["color10","color","しか",0.671],["dot01","dot","かぼちゃ（黄）",0.74],["dot02","dot","にこにこねこ",0.755],["dot03","dot","きのこ",0.767],["dot04","dot","赤い花",0.769],["dot05","dot","月と2ひき",0.757],["dot06","dot","黄色いねこ",0.764],["dot07","dot","ハート",0.776],["dot08","dot","かぼちゃ（赤）",0.788],["dot09","dot","ちょうちょ",0.79],["dot10","dot","金魚",0.781],["mod01","mod","太陽とアーチ",0.764],["mod02","mod","葉っぱ",0.767],["mod03","mod","波と山",0.776],["mod04","mod","かたち",0.771],["mod05","mod","ねこの線画",0.779],["mod06","mod","円（墨）",0.784],["mod07","mod","筆あと",0.777],["mod08","mod","金の月と桜",0.782],["mod09","mod","三角",0.776],["mod10","mod","マーブル",0.789]];
-const PIC_CATS = { base: '窓・小物', soft: 'やさしい絵', pastel: 'パステル', color: 'カラフル', dot: '水玉', mod: '北欧・和モダン' };
+const PIC_CATS = { food: '🍚 ごはん', toilet: '🚽 トイレ', base: '窓・小物', soft: 'やさしい絵', pastel: 'パステル', color: 'カラフル', dot: '水玉', mod: '北欧・和モダン' };
+// ---------- 床に置く家具：ごはん台・トイレ ----------
+const FURN = {};
+for (const [id, kind, n, ar] of [["food01","food","木のねこ台",0.929],["food02","food","ランタンとさかなマット",0.683],["food03","food","竹のししおどし",0.658],["food04","food","ピンクのハート台",0.895],["food05","food","和風の屋台",0.761],["food06","food","レースのテント",0.772],["food07","food","切り株とランタン",0.75],["food08","food","レンガの水道",0.708],["food09","food","クリスタルの噴水",0.75],["food10","food","ねこケーキ台",0.909],["toilet01","toilet","ねこ顔トイレ",0.792],["toilet02","toilet","キャリー型",0.739],["toilet03","toilet","和風の小屋",0.692],["toilet04","toilet","お姫様",0.719],["toilet05","toilet","全自動トイレ",0.808],["toilet06","toilet","サボテン",0.756],["toilet07","toilet","宝箱",0.75],["toilet08","toilet","竹と石",0.75],["toilet09","toilet","かまくら",0.797],["toilet10","toilet","バラのアーチ",0.728]]) FURN[id] = { n, kind, ar, h: kind === 'food' ? 0.9 : 1.2 };
+const furnObjs = [];   // { it, g, mesh, hw }
+const _furnTex = {};
+function furnTex(id) { return _furnTex[id] || (_furnTex[id] = tex('images/furniture/' + id + '.webp')); }
+function buildFurniture() {
+  for (const o of furnObjs) room.scene.remove(o.g);
+  furnObjs.length = 0;
+  const N = home.size;
+  (home.floorItems || []).forEach((it, idx) => {
+    const F = FURN[it.t]; if (!F) return;
+    const h = F.h, w = h * F.ar, hw = w / 2;
+    it.x = Math.max(-N / 2 + hw * 0.75 + 0.1, Math.min(N / 2 - hw * 0.75 - 0.1, Number(it.x) || 0));
+    it.z = Math.max(-N / 2 + hw * 0.75 + 0.1, Math.min(N / 2 - hw * 0.75 - 0.1, Number(it.z) || 0));
+    const g = new THREE.Group();
+    const geo = new THREE.PlaneGeometry(w, h); geo.translate(0, h / 2 - 0.02, 0);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: furnTex(it.t), transparent: true, alphaTest: 0.15, side: THREE.DoubleSide }));
+    mesh.userData.furn = idx;
+    const sh = new THREE.Mesh(new THREE.CircleGeometry(hw * 0.85, 24), new THREE.MeshBasicMaterial({ color: 0x3a2a1a, transparent: true, opacity: 0.16, depthWrite: false }));
+    sh.rotation.x = -Math.PI / 2; sh.position.y = 0.007; sh.scale.set(1, 0.45, 1);
+    g.add(mesh, sh); g.position.set(it.x, 0, it.z); room.scene.add(g);
+    furnObjs.push({ it, g, mesh, sh, hw, idx });
+  });
+}
+function furnAt(cx, cy) {
+  setNdc(cx, cy); ray.setFromCamera(ndc, rCam);
+  const hits = ray.intersectObjects(furnObjs.map(o => o.mesh), false);
+  for (const h of hits) {
+    const im = h.object.material.map.image; if (!im || !im.width) return furnObjs.find(o => o.mesh === h.object);
+    if (!_alphaCv) { _alphaCv = document.createElement('canvas'); }
+    _alphaCv.width = im.width; _alphaCv.height = im.height; const x = _alphaCv.getContext('2d'); x.drawImage(im, 0, 0);
+    const a = x.getImageData(Math.min(im.width - 1, Math.floor(h.uv.x * im.width)), Math.min(im.height - 1, Math.floor((1 - h.uv.y) * im.height)), 1, 1).data[3];
+    if (a > 30) return furnObjs.find(o => o.mesh === h.object);
+  }
+  return null;
+}
+let _alphaCv = null;
+function openFurnMenu(o) {
+  const F = FURN[o.it.t];
+  openModal(`${F.kind === 'food' ? '🍚' : '🚽'} ${F.n}`, `
+    <div class="row"><button id="fmUse">🐱 ${F.kind === 'food' ? 'ごはんを食べさせる' : 'トイレに行かせる'}</button></div>
+    <div class="row"><button id="fmMove">↔️ うごかす</button><button id="fmDel" class="danger">📦 しまう</button></div>`);
+  $('fmUse').onclick = () => { closeModal(); useFurn(o); };
+  $('fmMove').onclick = () => { closeModal(); decoMode = { floorMove: o.idx }; setDecoUI(); };
+  $('fmDel').onclick = () => { closeModal(); home.floorItems.splice(o.idx, 1); buildFurniture(); saveHome(); toast('📦 しまったよ'); };
+}
+function useFurn(o) {
+  leavePerch();
+  const fx = Math.sin(rcv.yaw), fz = Math.cos(rcv.yaw), N = home.size;
+  const food = FURN[o.it.t].kind === 'food';
+  // ごはん：家具のよこ（お皿が見えるように）／トイレ：入口の手前
+  const side = food ? o.hw * 1.05 + 0.22 : 0, d = food ? 0.12 : 0.3 + o.hw * 0.2;
+  rc.tx = Math.max(-N / 2 + 0.3, Math.min(N / 2 - 0.3, o.it.x + fx * d + camRight.x * side)); rc.tz = Math.max(-N / 2 + 0.3, Math.min(N / 2 - 0.3, o.it.z + fz * d + camRight.z * side));
+  rc.state = 'walk'; rc.go = { furn: o };
+}
+function placeFurnAt(p) {
+  home.floorItems = home.floorItems || [];
+  if (decoMode.floorAdd) {
+    if (home.floorItems.length >= 12) { toast('🧺 家具は12こまでだよ'); decoMode = null; setDecoUI(); return; }
+    home.floorItems.push({ t: decoMode.floorAdd, x: r2(p.x), z: r2(p.z) });
+  } else Object.assign(home.floorItems[decoMode.floorMove], { x: r2(p.x), z: r2(p.z) });
+  decoMode = null; buildFurniture(); saveHome(); setDecoUI();
+  toast('🧺 ここに置いたよ（タップすると 猫が使うよ）');
+}
 for (const k of Object.keys(DECO_TYPES)) DECO_TYPES[k].cat = DECO_TYPES[k].img ? 'soft' : 'base';
 for (const [id, cat, n, ar] of PIC_EXTRA) DECO_TYPES[id] = { n, ic: '🖼', hw: Math.max(0.3, 0.95 * ar / 2), y: [0.8, 2.0], img: 1, ar, cat, str: cat === 'dot' || cat === 'mod' };
 const DEFAULT_WALL_DECO = [
@@ -604,11 +670,16 @@ function placeDecoAt(hit) {
 }
 let decoTab = 'base';
 function openDecoPalette() {
-  openModal('🖼 かべにかざる', `<p class="note">えらんでから、かざりたい かべをタップしてね。</p>
+  openModal('🖼 かざる・置く', `<p class="note">えらんでから、かべ（絵・窓など）か 床（ごはん・トイレ）をタップしてね。</p>
     <div id="decoTabs" class="dtabs">${Object.entries(PIC_CATS).map(([k, n]) => `<button class="twtab${k === decoTab ? ' sel' : ''}" data-dtab="${k}">${esc(n)}</button>`).join('')}</div>
     <div class="swgrid" id="decoGrid"></div>
     <p class="note">置いたかざりは タップすると うごかす・しまうができるよ。</p><input type="file" id="photoIn" accept="image/*" style="display:none">`);
   const grid = () => {
+    if (decoTab === 'food' || decoTab === 'toilet') {
+      $('decoGrid').innerHTML = Object.entries(FURN).filter(([, f]) => f.kind === decoTab).map(([k, f]) => `<button class="swatch" data-furn="${k}"><i style="background:#fff url(images/furniture/${k}.webp) center/contain no-repeat;height:52px"></i><span>${esc(f.n)}</span></button>`).join('');
+      document.querySelectorAll('[data-furn]').forEach(b => b.onclick = () => { closeModal(); decoMode = { floorAdd: b.dataset.furn }; setDecoUI(); });
+      return;
+    }
     $('decoGrid').innerHTML = Object.entries(DECO_TYPES).filter(([, d]) => d.cat === decoTab).map(([k, d]) => `<button class="swatch" data-deco="${k}"><i style="display:flex;align-items:center;justify-content:center;font-size:22px;${d.img ? `background:#fff url(images/deco/${k}.webp) center/contain no-repeat;height:52px` : 'background:#fff'}">${d.img ? '' : d.ic}</i><span>${esc(d.n)}</span></button>`).join('');
     document.querySelectorAll('[data-deco]').forEach(b => b.onclick = () => {
       const k = b.dataset.deco;
@@ -688,6 +759,7 @@ function buildRoom() {
   });
   // （床の丸いラグは なし）
   inkAll(g, 0.03);   // 絵本風のふちどり
+  buildFurniture();
   updateRoomCam();
   resize();
   for (const t of roomTowers) { clampTower(t); t.g.position.set(t.x, 0, t.z); }
@@ -1431,7 +1503,7 @@ let camPadOn = false;   // カメラのボタンは 🎥 で出し入れ（2本�
 function setHint() {
   const h = $('hint');
   if (view === 'room') {
-    h.innerHTML = decoMode ? '🖼 かざりたい かべをタップしてね（✌️ 2本指で部屋を回せるよ）' : moving ? '↔️ 指でなぞって動かす　↺↻ 向きをかえる' : `👆 床：あるく　🏰 タップ：メニュー／長押し：うごかす<br>✌️ 2本指：部屋を回す・ズーム　部屋 ${home.size}×${home.size}`;
+    h.innerHTML = decoMode ? ((decoMode.floorAdd || decoMode.floorMove !== undefined) ? '🧺 置きたい場所の 床をタップしてね' : '🖼 かざりたい かべをタップしてね（✌️ 2本指で部屋を回せるよ）') : moving ? '↔️ 指でなぞって動かす　↺↻ 向きをかえる' : `👆 床：あるく　🏰 タップ：メニュー／長押し：うごかす<br>✌️ 2本指：部屋を回す・ズーム　部屋 ${home.size}×${home.size}`;
   } else if (lc.ic) h.innerHTML = `👆 タップ：あるく　👇 長押し：掘る（${lc.ic.name}）<br>✌️ 2本指：ズーム・回転・かたむき`;
   else h.innerHTML = '👆 島をタップ：船で行く　🐾 着いたら「おりる」で探検<br>✌️ 2本指：ズーム・回転・かたむき';
 }
@@ -1526,14 +1598,21 @@ canvas.addEventListener('pointerup', endPress);
 canvas.addEventListener('pointercancel', endPress);
 function onTap(cx, cy) {
   if (view === 'room') {
+    if (decoMode && (decoMode.floorAdd || decoMode.floorMove !== undefined)) {
+      const p = roomFloorAt(cx, cy), N = home.size;
+      if (p && Math.abs(p.x) < N / 2 - 0.2 && Math.abs(p.z) < N / 2 - 0.2) placeFurnAt(p); else toast('👆 床をタップしてね');
+      return;
+    }
     if (decoMode) { const hit = wallAt(cx, cy); if (hit) placeDecoAt(hit); else toast('👆 かべをタップしてね'); return; }
+    const fo = furnAt(cx, cy);
+    if (fo) { openFurnMenu(fo); return; }
     const di = decoPick(cx, cy);
     if (di >= 0) { openDecoMenu(di); return; }
     const t = roomTowerAt(cx, cy);
     if (t) { openTowerMenu(t); return; }
     const p = roomFloorAt(cx, cy); if (!p) return;
     const N = home.size; if (Math.abs(p.x) > N / 2 - 0.25 || Math.abs(p.z) > N / 2 - 0.25) return;
-    leavePerch(); rc.tx = p.x; rc.tz = p.z; rc.state = 'walk'; rc.go = null;
+    leavePerch(); rc.act = null; rCat.root.scale.setScalar(1); rc.tx = p.x; rc.tz = p.z; rc.state = 'walk'; rc.go = null;
     return;
   }
   setNdc(cx, cy); ray.setFromCamera(ndc, tCam);
@@ -1646,18 +1725,37 @@ function tickRoom(dt) {
       const sx = dx * camRight.x + dz * camRight.z; if (Math.abs(sx) > 0.02) rc.face = sx > 0 ? -1 : 1; rc.idle = 0;
     } else if (rc.state === 'walk') {
       rc.state = 'idle';
-      if (rc.go && roomTowers.includes(rc.go.t)) { rc.perch = { t: rc.go.t, i: rc.go.i, k: 0, from: new THREE.Vector3(rc.x, 0, rc.z) }; rc.idle = 0; }
+      if (rc.go && rc.go.furn) {   // ごはん・トイレ
+        const o = rc.go.furn, kind = FURN[o.it.t].kind;
+        rc.act = { kind, o, t: 0 }; rc.idle = 0;
+        if (kind === 'toilet') { rc.x = o.it.x + Math.sin(rcv.yaw) * 0.04; rc.z = o.it.z + Math.cos(rcv.yaw) * 0.04; }   // 入口にすわる
+        else rc.face = 1;   // お皿のほうを向く
+      } else if (rc.go && roomTowers.includes(rc.go.t)) { rc.perch = { t: rc.go.t, i: rc.go.i, k: 0, from: new THREE.Vector3(rc.x, 0, rc.z) }; rc.idle = 0; }
       rc.go = null;
     } else rc.idle += dt;
+    if (!rc.go && !rc.act) for (const fo of furnObjs) {   // 家具に重ならない
+      const ex = rc.x - fo.it.x, ez = rc.z - fo.it.z, ed = Math.hypot(ex, ez), min = Math.max(0.3, fo.hw * 0.5);
+      if (ed < min) { rc.x = fo.it.x + ex / (ed || 1) * min; rc.z = fo.it.z + ez / (ed || 1) * min; }
+    }
     if (!rc.go) for (const tw of roomTowers) {   // タワーの足もとに重ならない
       const ex = rc.x - tw.x, ez = rc.z - tw.z, ed = Math.hypot(ex, ez), min = Math.max(0.4, tw.halfW * 0.35);
       if (ed < min) { rc.x = tw.x + ex / (ed || 1) * min; rc.z = tw.z + ez / (ed || 1) * min; }
     }
     rCat.root.position.set(rc.x, 0, rc.z); rCat.shadow.visible = true; rCat.shadow.position.set(rc.x, 0.01, rc.z);
-    poseFor(rCat, rc.state === 'walk', rc.phase, rc.idle, false, false);
+    if (rc.act) {
+      rc.act.t += dt;
+      if (rc.act.kind === 'food') { rCat.set(Math.floor(rc.act.t * 4) % 2 ? 'stand34' : 'front'); rCat.root.position.y = Math.abs(Math.sin(rc.act.t * 8)) * 0.02; }
+      else { rCat.set('front'); rCat.shadow.visible = false; rCat.root.position.y = 0.13; rCat.root.scale.setScalar(0.72); }
+      if (rc.act.t > 2.6) {
+        if (rc.act.kind === 'toilet') { const o = rc.act.o; rc.x = o.it.x + Math.sin(rcv.yaw) * (0.35 + o.hw * 0.2); rc.z = o.it.z + Math.cos(rcv.yaw) * (0.35 + o.hw * 0.2); }
+        toast(rc.act.kind === 'food' ? `🍚 もぐもぐ… ${home.catName || 'ねこ'}、おなかいっぱい！` : `🚽 すっきり！`);
+        rc.act = null; rc.idle = 0; rCat.root.scale.setScalar(1);
+      }
+    } else poseFor(rCat, rc.state === 'walk', rc.phase, rc.idle, false, false);
   }
   rCat.flip.scale.x = rc.face;
   for (const t of roomTowers) t.g.rotation.y = rcv.yaw - ISO_YAW + (t.rot || 0);   // カメラの方を向く＋えらんだ向き
+  for (const o of furnObjs) o.mesh.rotation.y = rcv.yaw;
   for (const t of roomTowers) if (t.age < 1) { t.age = Math.min(1, t.age + dt * 2.5); const k = smooth(t.age); t.g.scale.set(k, k, k); }
   renderer.render(room.scene, rCam);
 }
@@ -1748,7 +1846,7 @@ setView('room'); refreshStatus(); tick();
 $('loading').remove();
 if (!home.catType) openCatPicker(true, () => { saveHome(); toast('🐾 ようこそ！ ⛵「たび」で島を掘って、部屋を広げよう', 3200); });
 else toast(`🐾 おかえり、${home.catName || 'ねこ'}！`);
-window.__g = { wallAt, decoPick, rCat, lCat, tcv, rcv, rotateTower, home, roomTowers, addRoomTower, startMove, endMove, moveTowerTo, setView, trip, sailTo, landOn, backToBoat, startDig, lc, bt, rc, openWorkshop, tw, onTap, onLong };
+window.__g = { furnObjs, useFurn, wallAt, decoPick, rCat, lCat, tcv, rcv, rotateTower, home, roomTowers, addRoomTower, startMove, endMove, moveTowerTo, setView, trip, sailTo, landOn, backToBoat, startDig, lc, bt, rc, openWorkshop, tw, onTap, onLong };
 
 </script>
 </body></html>
