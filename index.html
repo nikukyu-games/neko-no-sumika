@@ -161,6 +161,7 @@ function loadHome() {
   home.parts = Array.isArray(home.parts) ? home.parts.filter(id => TOWER_PARTS[id]) : [];
   home.towers = Array.isArray(home.towers) ? home.towers : [];
   home.log = Array.isArray(home.log) ? home.log.slice(-20) : [];
+  if (Array.isArray(home.wallDeco)) home.wallDeco = home.wallDeco.filter(d => d && typeof d === 'object').map(d => ({ ...d, t: PIC_ALIAS[d.t] || d.t }));
 }
 let saveTimer = null;
 function saveHome() {
@@ -447,11 +448,16 @@ function floorTex(key) {
 const DECO_TYPES = {
   window:     { n: '窓（カーテン）', ic: '🪟', hw: 0.82, y: [1.0, 1.65] },
   roundwin:   { n: 'まるい窓', ic: '⭕', hw: 0.45, y: [0.8, 2.0] },
-  pic_cat:    { n: '絵：ねこ', ic: '🐱', hw: 0.4, y: [0.7, 2.1] },
-  pic_fish:   { n: '絵：さかな', ic: '🐟', hw: 0.4, y: [0.7, 2.1] },
-  pic_flower: { n: '絵：お花', ic: '🌷', hw: 0.4, y: [0.7, 2.1] },
-  pic_sea:    { n: '絵：海と島', ic: '🏝️', hw: 0.4, y: [0.7, 2.1] },
-  pic_paw:    { n: '絵：肉球', ic: '🐾', hw: 0.4, y: [0.7, 2.1] },
+  pic_cat1:      { n: 'すやすや ねこ', ic: '🐱', hw: 0.4, y: [0.8, 2.0], img: 1 },
+  pic_cat2:      { n: '肉球 ねこ', ic: '🐾', hw: 0.4, y: [0.8, 2.0], img: 1 },
+  pic_moon:      { n: '月とねこ', ic: '🌕', hw: 0.4, y: [0.8, 2.0], img: 1 },
+  pic_sakura:    { n: '桜と富士山', ic: '🌸', hw: 0.4, y: [0.8, 2.0], img: 1 },
+  pic_sunflower: { n: 'ひまわり', ic: '🌻', hw: 0.4, y: [0.8, 2.0], img: 1 },
+  pic_cottage:   { n: '森のおうち', ic: '🏡', hw: 0.4, y: [0.8, 2.0], img: 1 },
+  pic_sunset:    { n: '夕日の海', ic: '🌅', hw: 0.4, y: [0.8, 2.0], img: 1 },
+  pic_autumn:    { n: '紅葉と塔', ic: '🍁', hw: 0.4, y: [0.8, 2.0], img: 1 },
+  pic_snow:      { n: '雪の小屋', ic: '❄️', hw: 0.4, y: [0.8, 2.0], img: 1 },
+  pic_paw:       { n: '肉球スタンプ', ic: '🐾', hw: 0.4, y: [0.8, 2.0], img: 1 },
   photo:      { n: '写真（自分の）', ic: '📷', hw: 0.4, y: [0.7, 2.1] },
   shelf:      { n: 'たな＋植木鉢', ic: '🪴', hw: 0.47, y: [0.6, 1.9] },
   clock:      { n: '時計', ic: '🕰️', hw: 0.25, y: [1.0, 2.2] },
@@ -459,10 +465,14 @@ const DECO_TYPES = {
 };
 const DEFAULT_WALL_DECO = [
   { t: 'window', w: 2, f: 0.15, y: 1.5 }, { t: 'window', w: 1, f: -0.15, y: 1.5 }, { t: 'window', w: 3, f: -0.15, y: 1.5 },
-  { t: 'pic_cat', w: 2, f: -0.28, y: 1.65 }, { t: 'pic_cat', w: 0, f: -0.3, y: 1.65 }, { t: 'pic_cat', w: 3, f: 0.25, y: 1.65 },
+  { t: 'pic_cat1', w: 2, f: -0.28, y: 1.6 }, { t: 'pic_moon', w: 0, f: -0.3, y: 1.6 }, { t: 'pic_sakura', w: 3, f: 0.25, y: 1.6 },
   { t: 'shelf', w: 0, f: 0.32, y: 1.2 }, { t: 'shelf', w: 1, f: 0.25, y: 1.2 },
 ];
 const _picCache = {};
+// 前の絵の名前 → 新しい絵
+const PIC_ALIAS = { pic_cat: 'pic_cat1', pic_fish: 'pic_sunset', pic_flower: 'pic_sunflower', pic_sea: 'pic_sakura' };
+const _picImgTex = {};
+function picImgTex(kind) { return _picImgTex[kind] || (_picImgTex[kind] = tex('images/deco/' + kind + '.webp')); }
 function picTex(kind) {
   if (_picCache[kind]) return _picCache[kind];
   const t = ctex(256, 200, (x, w, h) => {
@@ -531,8 +541,10 @@ function buildDeco(it, idx, c) {
   } else if (it.t === 'roundwin') {
     const wm = new THREE.Mesh(new THREE.CircleGeometry(0.36, 24), c.winMat); wm.userData.noInk = true; wm.position.z = 0.02; g.add(wm);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.05, 6, 24), toonMat(0xe6a93a)); rim.position.z = 0.03; g.add(rim);
-  } else if (it.t.startsWith('pic_') || it.t === 'photo') {
-    const m = plane(0.75, 0.6, new THREE.MeshBasicMaterial({ map: it.t === 'photo' ? photoTex(it.img || '') : picTex(it.t) })); m.position.z = 0.02; g.add(m);
+  } else if (D.img) {   // ひも付きの額（画像）
+    const m = plane(0.78, 0.78 * 398 / 328, new THREE.MeshBasicMaterial({ map: picImgTex(it.t), transparent: true, alphaTest: 0.1 })); m.position.set(0, 0.08, 0.02); g.add(m);
+  } else if (it.t === 'photo') {
+    const m = plane(0.75, 0.6, new THREE.MeshBasicMaterial({ map: photoTex(it.img || '') })); m.position.z = 0.02; g.add(m);
   } else if (it.t === 'shelf') {
     const board = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 0.26), toonMat(0xc98f5a)); board.position.z = 0.13; g.add(board);
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.08, 0.18, 10), toonMat(0xe8875f)); pot.position.set(-0.22, 0.12, 0.13); g.add(pot);
@@ -583,7 +595,7 @@ function placeDecoAt(hit) {
   toast('🖼 かべにかざったよ');
 }
 function openDecoPalette() {
-  openModal('🖼 かべにかざる', `<p class="note">えらんでから、かざりたい かべをタップしてね。</p><div class="swgrid">${Object.entries(DECO_TYPES).map(([k, d]) => `<button class="swatch" data-deco="${k}"><i style="display:flex;align-items:center;justify-content:center;font-size:22px;background:#fff">${d.ic}</i><span>${esc(d.n)}</span></button>`).join('')}</div>
+  openModal('🖼 かべにかざる', `<p class="note">えらんでから、かざりたい かべをタップしてね。</p><div class="swgrid">${Object.entries(DECO_TYPES).map(([k, d]) => `<button class="swatch" data-deco="${k}"><i style="display:flex;align-items:center;justify-content:center;font-size:22px;${d.img ? `background:#fff url(images/deco/${k}.webp) center/contain no-repeat;height:44px` : 'background:#fff'}">${d.img ? '' : d.ic}</i><span>${esc(d.n)}</span></button>`).join('')}</div>
     <p class="note">置いたかざりは タップすると うごかす・しまうができるよ。</p><input type="file" id="photoIn" accept="image/*" style="display:none">`);
   document.querySelectorAll('[data-deco]').forEach(b => b.onclick = () => {
     const k = b.dataset.deco;
