@@ -53,7 +53,7 @@ input[type=text]{width:100%;box-sizing:border-box;font:inherit;font-size:16px;pa
 #camPad{position:fixed;right:10px;top:calc(env(safe-area-inset-top,0px) + 300px);display:grid;grid-template-columns:repeat(2,40px);gap:6px;z-index:5}
 #camPad button{width:40px;height:40px;padding:0;font-size:18px;border-radius:12px;background:linear-gradient(#f3dfc2,#e2c29a);color:#4a3626;border-color:#9a6a3d;box-shadow:0 3px 0 #7a5230}
 #camPad button[data-cam=reset]{grid-column:span 2;width:auto;font-size:14px}
-#paper{position:fixed;inset:0;pointer-events:none;z-index:1;mix-blend-mode:multiply;opacity:.55}
+#paper{position:fixed;inset:0;pointer-events:none;z-index:1;mix-blend-mode:multiply;opacity:.22}
 .dtabs{display:flex;gap:4px;overflow-x:auto;margin:4px 0 8px;scrollbar-width:none}
 .dtabs .twtab{flex:none}
 #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:bold;background:#f6ead8;z-index:50}
@@ -216,7 +216,7 @@ function inkAll(root, th = 0.03) { const list = []; root.traverse(o => { if (o.i
   x.putImageData(id, 0, 0);
   for (let i = 0; i < 40; i++) { x.strokeStyle = `rgba(150,120,90,${0.04 + Math.random() * 0.05})`; x.lineWidth = 1; x.beginPath(); const yy = Math.random() * 256; x.moveTo(0, yy); x.bezierCurveTo(80, yy + Math.random() * 10 - 5, 170, yy + Math.random() * 10 - 5, 256, yy); x.stroke(); }
   const el = document.getElementById('paper');
-  el.style.background = `radial-gradient(ellipse at center, rgba(255,255,255,0) 55%, rgba(160,110,70,.35) 100%), url(${c.toDataURL()})`;
+  el.style.background = `radial-gradient(ellipse at center, rgba(255,255,255,0) 65%, rgba(160,110,70,.2) 100%), url(${c.toDataURL()})`;
 })();
 function ctex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
 const modal = $('modal');
@@ -413,7 +413,7 @@ function wallTex(key) {
   return ctex(256, 256, (x, W, H) => {
     x.fillStyle = w.a; x.fillRect(0, 0, W, H);
     // 水彩のむら（絵本風）
-    for (let i = 0; i < 26; i++) { const cx = Math.random() * W, cy = Math.random() * H, r = 30 + Math.random() * 70; const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); const dk = Math.random() < 0.5; g.addColorStop(0, dk ? 'rgba(120,80,40,.05)' : 'rgba(255,255,255,.10)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H); }
+    for (let i = 0; i < 26; i++) { const cx = Math.random() * W, cy = Math.random() * H, r = 30 + Math.random() * 70; const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); const dk = !!w.type && Math.random() < 0.5; /* 単色のかべは暗いむらを入れない */ g.addColorStop(0, dk ? 'rgba(120,80,40,.05)' : 'rgba(255,255,255,.10)'); g.addColorStop(1, dk ? 'rgba(120,80,40,0)' : 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H); }
     if (w.type === 'stripe') { x.fillStyle = w.b; for (let k = 0; k < W; k += 32) { x.beginPath(); x.moveTo(k + Math.random() * 2, 0); for (let yy = 0; yy <= H; yy += 32) x.lineTo(k + Math.random() * 2.5, yy); for (let yy = H; yy >= 0; yy -= 32) x.lineTo(k + 14 + Math.random() * 2.5, yy); x.fill(); } }
     else if (w.type === 'dot') { x.fillStyle = w.b; for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { x.beginPath(); x.arc(i * 32 + (j % 2) * 16 + 8, j * 32 + 8, 5, 0, 7); x.fill(); } }
     else if (w.type === 'check') { x.fillStyle = w.b; for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) if ((i + j) % 2) x.fillRect(i * 32, j * 32, 32, 32); }
@@ -435,7 +435,7 @@ function floorTex(key) {
     for (let i = 0; i < n; i++) {
       const y = i * h / n; x.fillStyle = f.c[i % 4]; x.fillRect(0, y, w, h / n);
       // 水彩っぽいむら
-      for (let k = 0; k < 5; k++) { const cx = Math.random() * w, cy = y + Math.random() * h / n, r = 20 + Math.random() * 50; const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, Math.random() < 0.5 ? 'rgba(255,240,215,.18)' : 'rgba(90,50,20,.08)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, y, w, h / n); }
+      for (let k = 0; k < 5; k++) { const cx = Math.random() * w, cy = y + Math.random() * h / n, r = 20 + Math.random() * 50; const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); { const lt = Math.random() < 0.5; g.addColorStop(0, lt ? 'rgba(255,240,215,.18)' : 'rgba(90,50,20,.08)'); g.addColorStop(1, lt ? 'rgba(255,240,215,0)' : 'rgba(90,50,20,0)'); } x.fillStyle = g; x.fillRect(0, y, w, h / n); }
       // えんぴつの線（板のさかいめ・木目）
       x.strokeStyle = f.line; x.lineWidth = 2.2; wob(0, y + 1, w, y + 1);
       const off = (i * 137) % w; wob(off, y, off, y + h / n); wob((off + w / 2) % w, y, (off + w / 2) % w, y + h / n);
@@ -1445,7 +1445,7 @@ function setView(v) {
   $('roomBtns').style.display = v === 'room' ? 'flex' : 'none';
   $('tripBtns').style.display = v === 'trip' ? 'flex' : 'none';
   $('camPad').style.display = camPadOn ? 'grid' : 'none';
-  $('paper').style.opacity = v === 'trip' ? '0.22' : '';   // たびは明るく
+  $('paper').style.opacity = v === 'trip' ? '0.18' : '';   // 紙の質感はうすく（色が暗くならないように）
   updateTripBtns(); setHint(); resize();
 }
 function refreshStatus() {
