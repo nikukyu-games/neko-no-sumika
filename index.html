@@ -271,7 +271,7 @@ function loadCatTextures() {
 const allCats = [];
 function makeCat(h) {
   const root = new THREE.Group(), flip = new THREE.Group(); root.add(flip);
-  const mat = new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.1, side: THREE.DoubleSide });
+  const mat = new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.1, side: THREE.DoubleSide, toneMapped: false });
   const geo = new THREE.PlaneGeometry(1, 1); geo.translate(0, 0.5, 0);
   const m = new THREE.Mesh(geo, mat); m.visible = false; flip.add(m);   // 絵が読みこめるまでかくす
   const sh = new THREE.Mesh(new THREE.CircleGeometry(h * 0.32, 24), new THREE.MeshBasicMaterial({ color: 0x3a2a1a, transparent: true, opacity: 0.22, depthWrite: false }));
@@ -948,20 +948,84 @@ $('deco').onclick = () => {
 // =====================================================================
 const trip = { scene: new THREE.Scene(), islands: [], clouds: [] };
 const tCam = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
-trip.scene.background = ctex(4, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#1f8fe8'); g.addColorStop(0.45, '#5cbcf5'); g.addColorStop(0.62, '#bfe8fc'); g.addColorStop(1, '#e8f7ff'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
-trip.scene.fog = new THREE.Fog(0xd6f1fb, 45, 110);
-trip.scene.add(new THREE.HemisphereLight(0xffffff, 0xa8dce8, 1.9));
-const tSun = new THREE.DirectionalLight(0xfff1d6, 1.7);
+// 島と海の見た目：リアル（ふつう）／絵本風。せっていで切りかえ
+const TRIP_STYLE_KEY = 'nekoSumika.tripStyle.v1';
+const REAL = (() => { try { return localStorage.getItem(TRIP_STYLE_KEY) !== 'ehon'; } catch (e) { return true; } })();
+const HORIZON = 0xcfe2ee;
+trip.scene.background = REAL
+  ? ctex(4, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#1d5fa8'); g.addColorStop(0.35, '#4f8fcf'); g.addColorStop(0.55, '#9cc4e4'); g.addColorStop(0.68, '#cfe2ee'); g.addColorStop(1, '#dde9f0'); x.fillStyle = g; x.fillRect(0, 0, w, h); })
+  : ctex(4, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#1f8fe8'); g.addColorStop(0.45, '#5cbcf5'); g.addColorStop(0.62, '#bfe8fc'); g.addColorStop(1, '#e8f7ff'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
+let skyDome = null;
+if (REAL) {   // 空：方向で色が変わるドーム（水平線は海の遠くと同じ色）
+  skyDome = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false,
+    vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `varying vec3 vD; void main(){ vec3 hor = vec3(0.624,0.761,0.855), mid = vec3(0.30,0.52,0.78), zen = vec3(0.06,0.20,0.50);
+      float y = max(vD.y, 0.0); vec3 c = mix(hor, mid, smoothstep(0.0, 0.18, y)); c = mix(c, zen, smoothstep(0.18, 0.75, y));
+      gl_FragColor = vec4(c, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }` }));
+  skyDome.renderOrder = -10; trip.scene.add(skyDome); trip.scene.background = null;
+}
+trip.scene.fog = REAL ? new THREE.Fog(HORIZON, 55, 150) : new THREE.Fog(0xd6f1fb, 45, 110);
+trip.scene.add(REAL ? new THREE.HemisphereLight(0xcfe6ff, 0x5d6b52, 1.1) : new THREE.HemisphereLight(0xffffff, 0xa8dce8, 1.9));
+const tSun = new THREE.DirectionalLight(REAL ? 0xfff2dc : 0xfff1d6, REAL ? 3.4 : 1.7);
 tSun.position.set(20, 30, 10); tSun.castShadow = true; tSun.shadow.mapSize.set(2048, 2048);
 Object.assign(tSun.shadow.camera, { left: -25, right: 25, top: 25, bottom: -25, far: 120 });
 trip.scene.add(tSun, tSun.target);
 // 海：見本の絵のような水色。島のまわりは浅く明るく、白い波。さざなみの線ときらきら
 const seaGeo = new THREE.PlaneGeometry(700, 700, 1, 1); seaGeo.rotateX(-Math.PI / 2);
-const seaU = { uTime: { value: 0 }, uIsl: { value: Array.from({ length: 8 }, () => new THREE.Vector3(9999, 0, 9999)) }, uCam: { value: new THREE.Vector3() } };
+const seaU = { uTime: { value: 0 }, uIsl: { value: Array.from({ length: 8 }, () => new THREE.Vector3(9999, 0, 9999)) }, uCam: { value: new THREE.Vector3() }, uSun: { value: new THREE.Vector3(20, 30, 10).normalize() } };
+// リアルな海：細かい波の面・空の映りこみ（フレネル）・太陽のきらめき・浅瀬のエメラルド・岸の白波
+const SEA_REAL = `
+  uniform float uTime; uniform vec3 uIsl[8]; uniform vec3 uCam; uniform vec3 uSun; varying vec3 vW;
+  float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+  float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+    return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
+  vec2 wv(vec2 p, vec2 dir, float f, float a, float sp){ vec2 d = normalize(dir); return d * f * a * cos(dot(d, p) * f + uTime * sp); }
+  void main(){
+    vec2 p = vW.xz; float dist = length(vW - uCam);
+    float d = 999.0;
+    for (int i = 0; i < 8; i++) { d = min(d, length(p - uIsl[i].xz) - uIsl[i].y * 1.22); }
+    vec2 g = wv(p, vec2(1.0,0.3), 0.55, 0.20, 1.1) + wv(p, vec2(-0.4,1.0), 0.8, 0.13, 1.4) + wv(p, vec2(0.7,-0.8), 1.5, 0.07, 2.0)
+           + wv(p, vec2(-1.0,-0.2), 2.6, 0.04, 2.6) + wv(p, vec2(0.2,1.0), 4.1, 0.022, 3.3) + wv(p, vec2(0.9,0.5), 6.3, 0.013, 4.1);
+    float n0 = vn(p*3.0 + uTime*0.5), nx = vn(p*3.0 + vec2(0.06,0.0) + uTime*0.5), nz = vn(p*3.0 + vec2(0.0,0.06) + uTime*0.5);
+    g += vec2(nx - n0, nz - n0) * 0.6;
+    float near = 1.0 - smoothstep(25.0, 110.0, dist);
+    g *= mix(0.3, 1.0, near);
+    g *= mix(0.45, 1.0, smoothstep(0.0, 3.0, d));   // 浅瀬はおだやか
+    vec3 V = normalize(uCam - vW);
+    g *= 0.7 * mix(0.35, 1.0, smoothstep(0.1, 0.6, V.y));   // 低い角度では波をおだやかに（白いすじを防ぐ）
+    vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
+    float fres = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    vec3 R = reflect(-V, N);
+    vec3 hor = vec3(0.624, 0.761, 0.855);
+    vec3 sky = mix(hor, vec3(0.10, 0.30, 0.62), smoothstep(0.0, 0.55, R.y));
+    vec3 deep = vec3(0.004, 0.07, 0.16), mid = vec3(0.01, 0.20, 0.32), shallow = vec3(0.06, 0.52, 0.50), sandc = vec3(0.62, 0.66, 0.48);
+    vec3 body = mix(mid, deep, smoothstep(4.0, 30.0, d));
+    body = mix(shallow, body, smoothstep(0.2, 4.5, d));
+    body = mix(sandc, body, smoothstep(-0.3, 1.1, d));
+    float ca = pow(1.0 - abs(vn(p*2.2 + uTime*0.35) - vn(p*2.2 - uTime*0.3 + 7.0)), 9.0);   // 浅瀬のゆらゆらした光
+    body += ca * 0.22 * (1.0 - smoothstep(0.0, 4.0, d));
+    body *= 0.55 + 0.45 * max(dot(N, uSun), 0.0);
+    vec3 col = mix(body, sky, fres);
+    vec3 H = normalize(uSun + V); float nh = max(dot(N, H), 0.0);
+    col += vec3(1.0, 0.93, 0.80) * (pow(nh, 900.0) * 9.0 + pow(nh, 90.0) * 0.25) * mix(0.4, 1.0, near);
+    float fn = vn(p*4.0 + uTime*0.4) * 0.6 + vn(p*10.0 - uTime*0.7) * 0.4;
+    float sw = sin(uTime * 1.3 - d * 2.2);
+    float foam = smoothstep(0.85, 0.0, d) * smoothstep(0.3, 0.6, fn + 0.2);
+    foam += smoothstep(0.22, 0.0, abs(d - 0.9 - sw * 0.35)) * smoothstep(0.42, 0.7, fn) * 0.85;
+    float cap = smoothstep(0.86, 0.97, vn(p*0.7 + uTime*0.15) * 0.45 + vn(p*5.0 - uTime*0.4) * 0.55) * 0.18 * near;
+    col = mix(col, vec3(0.92, 0.95, 0.96), clamp(foam + cap, 0.0, 1.0));
+    col = mix(col, hor, smoothstep(55.0, 150.0, dist));
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`;
 const sea = new THREE.Mesh(seaGeo, new THREE.ShaderMaterial({
   uniforms: seaU,
   vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-  fragmentShader: `
+  fragmentShader: REAL ? SEA_REAL : `
     uniform float uTime; uniform vec3 uIsl[8]; uniform vec3 uCam; varying vec3 vW;
     float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
     void main(){
@@ -994,7 +1058,52 @@ const sea = new THREE.Mesh(seaGeo, new THREE.ShaderMaterial({
     }`,
 }));
 sea.position.y = 0.02; trip.scene.add(sea);
-const lowMat = (c) => toonMat(c);   // 絵本風（イラストのような段のある影）
+// リアル用の質感（草・砂・岩・木の皮）。画像を使わずに描く
+function noiseCanvas(N, draw) { const c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'); draw(x, N); return c; }
+function tileNoise(N, cells, seed) {   // くり返しても つなぎ目が出ない ふわふわノイズ
+  let s = seed * 9301 + 49297; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  const g = []; for (let i = 0; i < cells * cells; i++) g.push(rnd());
+  const at = (i, j) => g[((j % cells + cells) % cells) * cells + ((i % cells + cells) % cells)];
+  const out = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const fx = x / N * cells, fy = y / N * cells, i = Math.floor(fx), j = Math.floor(fy); let u = fx - i, v = fy - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+    out[y * N + x] = (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v;
+  }
+  return out;
+}
+function fbm(N, oct, seed, base = 4) { const o = new Float32Array(N * N); let a = 0.5, t = 0; for (let k = 0; k < oct; k++) { const n = tileNoise(N, base << k, seed + k * 13); for (let i = 0; i < o.length; i++) o[i] += n[i] * a; t += a; a *= 0.5; } for (let i = 0; i < o.length; i++) o[i] /= t; return o; }
+const _detail = {};
+function detailTex(kind) {
+  if (_detail[kind]) return _detail[kind];
+  const N = 256;
+  const c = noiseCanvas(N, (x) => {
+    const id = x.createImageData(N, N), D = id.data;
+    const f = fbm(N, 5, kind.length * 17 + 3), f2 = fbm(N, 3, kind.length * 5 + 91, 8);
+    for (let i = 0; i < N * N; i++) {
+      let v;
+      if (kind === 'grass') v = 0.62 + f[i] * 0.45 + (Math.random() - 0.5) * 0.28;
+      else if (kind === 'sand') v = 0.80 + f[i] * 0.22 + (Math.random() - 0.5) * 0.22 - (Math.random() < 0.015 ? 0.25 : 0);
+      else if (kind === 'rock') { const y = Math.floor(i / N); v = 0.55 + f[i] * 0.5 + Math.sin(y / N * Math.PI * 14 + f2[i] * 6) * 0.08 + (Math.random() - 0.5) * 0.1; if (Math.abs(f2[i] - 0.5) < 0.012) v -= 0.3; }
+      else if (kind === 'bark') { const xx = i % N; v = 0.6 + Math.sin(xx / N * Math.PI * 24 + f[i] * 5) * 0.15 + f2[i] * 0.25; }
+      else v = 0.82 + f[i] * 0.2 + (Math.random() - 0.5) * 0.06;
+      v = Math.max(0, Math.min(1, v)) * 255; D[i * 4] = D[i * 4 + 1] = D[i * 4 + 2] = v; D[i * 4 + 3] = 255;
+    }
+    x.putImageData(id, 0, 0);
+    if (kind === 'grass') for (let k = 0; k < 2600; k++) { const px = Math.random() * N, py = Math.random() * N, l = 2 + Math.random() * 4, a = -Math.PI / 2 + (Math.random() - 0.5) * 0.9; x.strokeStyle = Math.random() < 0.5 ? 'rgba(255,255,255,.35)' : 'rgba(0,0,0,.28)'; x.lineWidth = 1; x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke(); }
+  });
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  t.repeat.set(kind === 'rock' ? 3 : 4, kind === 'rock' ? 2 : 4);
+  return (_detail[kind] = t);
+}
+const _realMats = {};
+function realMat(c, kind = 'plain') {
+  const key = c + kind; if (_realMats[key]) return _realMats[key];
+  const col = new THREE.Color(c), hsl = {}; col.getHSL(hsl);
+  col.setHSL(hsl.h, hsl.s * (kind === 'plain' ? 0.85 : 0.72), hsl.l * (hsl.l > 0.85 ? 0.98 : 0.86));   // 絵本の色 → 自然な色に少しおちつける
+  const T = detailTex(kind);
+  return (_realMats[key] = new THREE.MeshStandardMaterial({ color: col, map: T, bumpMap: T, bumpScale: kind === 'rock' ? 3 : kind === 'bark' ? 2 : 1.2, roughness: kind === 'sand' ? 0.95 : kind === 'rock' ? 0.88 : 0.82, metalness: 0 }));
+}
+const lowMat = (c, kind) => REAL ? realMat(c, kind) : toonMat(c);   // リアル／絵本風（イラストのような段のある影）
 function jitter(geo, amt, seed) {
   const p = geo.attributes.position; let s = seed * 7919 + 1;
   const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647 - 0.5; };
@@ -1007,14 +1116,14 @@ function jitter(geo, amt, seed) {
   geo.computeVertexNormals(); return geo;
 }
 const shadowAll = (g) => { g.traverse(m => { if (m.isMesh) m.castShadow = true; }); return g; };
-function tree(c1, c2, s = 1) { const g = new THREE.Group(); const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * s, 0.18 * s, 0.7 * s, 5), lowMat(0x8a5a35)); tr.position.y = 0.35 * s; g.add(tr); for (let i = 0; i < 2; i++) { const c = new THREE.Mesh(jitter(new THREE.ConeGeometry((0.75 - i * 0.2) * s, (1.1 - i * 0.2) * s, 6), 0.08 * s, 7 + i), lowMat(i ? c2 : c1)); c.position.y = (0.95 + i * 0.55) * s; g.add(c); } return shadowAll(g); }
-function roundTree(c, s = 1) { const g = new THREE.Group(); const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.1 * s, 0.15 * s, 0.8 * s, 5), lowMat(0x8a5a35)); tr.position.y = 0.4 * s; g.add(tr); const b = new THREE.Mesh(jitter(new THREE.IcosahedronGeometry(0.6 * s, 0), 0.15 * s, 3), lowMat(c)); b.position.y = 1.1 * s; g.add(b); return shadowAll(g); }
-function rock(c, s = 1, seed = 1) { const m = new THREE.Mesh(jitter(new THREE.DodecahedronGeometry(0.5 * s, 0), 0.25 * s, seed), lowMat(c)); m.castShadow = true; m.scale.y = 0.7; return m; }
+function tree(c1, c2, s = 1) { const g = new THREE.Group(); const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * s, 0.18 * s, 0.7 * s, REAL ? 8 : 5), lowMat(0x8a5a35, 'bark')); tr.position.y = 0.35 * s; g.add(tr); for (let i = 0; i < 2; i++) { const c = new THREE.Mesh(jitter(new THREE.ConeGeometry((0.75 - i * 0.2) * s, (1.1 - i * 0.2) * s, 6), 0.08 * s, 7 + i), lowMat(i ? c2 : c1, 'grass')); c.position.y = (0.95 + i * 0.55) * s; g.add(c); } return shadowAll(g); }
+function roundTree(c, s = 1) { const g = new THREE.Group(); const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.1 * s, 0.15 * s, 0.8 * s, REAL ? 8 : 5), lowMat(0x8a5a35, 'bark')); tr.position.y = 0.4 * s; g.add(tr); const b = new THREE.Mesh(jitter(new THREE.IcosahedronGeometry(0.6 * s, REAL ? 1 : 0), 0.15 * s, 3), lowMat(c, 'grass')); b.position.y = 1.1 * s; g.add(b); return shadowAll(g); }
+function rock(c, s = 1, seed = 1) { const m = new THREE.Mesh(jitter(new THREE.DodecahedronGeometry(0.5 * s, REAL ? 1 : 0), 0.25 * s, seed), lowMat(c, 'rock')); m.castShadow = true; m.scale.y = 0.7; return m; }
 function flowerPatch(cols) { return i => { const g = new THREE.Group(); g.userData.soft = true;   // 花の上は歩ける
  for (let k = 0; k < 5; k++) { const f = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 0), lowMat(cols[(i + k) % cols.length])); f.position.set((k % 3 - 1) * 0.25, 0.15, (Math.floor(k / 3) - 0.5) * 0.3); g.add(f); const st = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.15, 3), lowMat(0x4f9a3a)); st.position.copy(f.position); st.position.y = 0.07; g.add(st); } return g; }; }
 function crystal(c) { return () => { const g = new THREE.Group(); for (let k = 0; k < 3; k++) { const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.25 + k * 0.08, 0), new THREE.MeshLambertMaterial({ color: c, flatShading: true, emissive: c, emissiveIntensity: 0.25 })); m.scale.y = 2; m.position.set((k - 1) * 0.25, 0.4 + k * 0.05, 0); m.rotation.z = (k - 1) * 0.3; m.castShadow = true; g.add(m); } return g; }; }
 function mushroom(i) { const g = new THREE.Group(); const st = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.7, 6), lowMat(0xfff1dc)); st.position.y = 0.35; g.add(st); const cp = new THREE.Mesh(jitter(new THREE.SphereGeometry(0.55, 7, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0.06, i + 1), lowMat(i % 2 ? 0xe8584a : 0xf2c04a)); cp.position.y = 0.65; g.add(cp); g.scale.setScalar(0.8 + (i % 3) * 0.4); return shadowAll(g); }
-function labelSprite(text) { const t = ctex(512, 128, (x, w, h) => { x.fillStyle = 'rgba(255,248,235,.92)'; x.strokeStyle = '#b07a45'; x.lineWidth = 6; x.beginPath(); x.roundRect(6, 10, w - 12, h - 20, 40); x.fill(); x.stroke(); x.fillStyle = '#4a3626'; x.font = 'bold 54px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, w / 2, h / 2 + 2); }); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false })); s.scale.set(4.4, 1.1, 1); s.renderOrder = 10; return s; }
+function labelSprite(text) { const t = ctex(512, 128, (x, w, h) => { x.fillStyle = 'rgba(255,248,235,.92)'; x.strokeStyle = '#b07a45'; x.lineWidth = 6; x.beginPath(); x.roundRect(6, 10, w - 12, h - 20, 40); x.fill(); x.stroke(); x.fillStyle = '#4a3626'; x.font = 'bold 54px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, w / 2, h / 2 + 2); }); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, toneMapped: false })); s.scale.set(4.4, 1.1, 1); s.renderOrder = 10; return s; }
 function house(g, H) { const b = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.1, 1.3), lowMat(0xfff1dc)); b.position.set(-0.6, H + 0.55, -0.6); g.add(b); const r = new THREE.Mesh(new THREE.ConeGeometry(1.35, 0.9, 4), lowMat(0xe8735a)); r.rotation.y = Math.PI / 4; r.position.set(-0.6, H + 1.55, -0.6); g.add(r); const d = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.6, 0.05), lowMat(0x9a6a3d)); d.position.set(-0.6, H + 0.3, 0.06); g.add(d); shadowAll(g); }
 function torii(g, H) { const red = lowMat(0xd8423a); const t = new THREE.Group(); for (const x of [-0.55, 0.55]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 1.5, 6), red); p.position.set(x, 0.75, 0); t.add(p); } const top = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.14, 0.18), red); top.position.y = 1.55; t.add(top); const bar = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.09, 0.12), red); bar.position.y = 1.25; t.add(bar); t.position.set(0.3, H, -1.2); shadowAll(t); g.add(t); }
 function lighthouse(g, H) { const t = new THREE.Group(); for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.5 - i * 0.05, 0.55 - i * 0.05, 0.6, 10), lowMat(i % 2 ? 0x3a6fb5 : 0xffffff)); m.position.y = 0.3 + i * 0.6; t.add(m); } const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.45, 8), new THREE.MeshLambertMaterial({ color: 0xfff1a0, emissive: 0xffd24a, emissiveIntensity: 0.6, flatShading: true })); lamp.position.y = 3.25; t.add(lamp); const cap = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.5, 8), lowMat(0xd8423a)); cap.position.y = 3.7; t.add(cap); t.position.set(-0.6, H, -0.8); shadowAll(t); g.add(t); }
@@ -1074,30 +1183,30 @@ function island(o) {
   // 見本の絵のような島：岩のがけ＋上に明るい草、手前に砂浜
   const snowy = o.id === 'snow';
   const rockC = o.rockC || (snowy ? 0xdfe8f0 : 0xd9c9a6), rockD = snowy ? 0xc6d4e0 : 0xbda983;
-  const cliff = new THREE.Mesh(jitter(new THREE.CylinderGeometry(R * 1.0, R * 1.18, 1.5, 12, 2).toNonIndexed(), 0.32, o.seed), lowMat(rockC));
+  const cliff = new THREE.Mesh(jitter(new THREE.CylinderGeometry(R * 1.0, R * 1.18, 1.5, REAL ? 20 : 12, REAL ? 4 : 2).toNonIndexed(), 0.32, o.seed), lowMat(rockC, 'rock'));
   cliff.position.y = 0.0; cliff.receiveShadow = true; cliff.castShadow = true; g.add(cliff);
   let s0 = o.seed * 31; const rr = () => { s0 = (s0 * 16807) % 2147483647; return s0 / 2147483647; };
   for (let i = 0; i < 16; i++) {   // がけのまわりのごろごろ岩
     const a = i / 16 * Math.PI * 2 + rr() * 0.3, d = R * (1.12 + rr() * 0.12), sz = 0.35 + rr() * 0.4;
-    const b = new THREE.Mesh(jitter(new THREE.IcosahedronGeometry(sz, 0), sz * 0.3, o.seed + i), lowMat(rr() < 0.5 ? rockC : rockD));
+    const b = new THREE.Mesh(jitter(new THREE.IcosahedronGeometry(sz, REAL ? 1 : 0), sz * 0.3, o.seed + i), lowMat(rr() < 0.5 ? rockC : rockD, 'rock'));
     b.position.set(Math.cos(a) * d, 0.05 + sz * 0.3, Math.sin(a) * d); b.scale.y = 0.75; b.castShadow = true; b.userData.soft = true; g.add(b);
   }
   // 手前の砂浜（カメラ側）
-  const beach = new THREE.Mesh(jitter(new THREE.CylinderGeometry(R * 0.85, R * 1.0, 0.25, 12, 1).toNonIndexed(), 0.15, o.seed + 9), lowMat(o.sand || (snowy ? 0xf2f6fa : 0xf7e6b5)));
+  const beach = new THREE.Mesh(jitter(new THREE.CylinderGeometry(R * 0.85, R * 1.0, 0.25, 12, 1).toNonIndexed(), 0.15, o.seed + 9), lowMat(o.sand || (snowy ? 0xf2f6fa : 0xf7e6b5), 'sand'));
   beach.scale.set(1.15, 1, 0.7); beach.position.set(R * 0.25, 0.02, R * 0.95); beach.receiveShadow = true; g.add(beach);
-  const top = new THREE.Mesh(jitter(new THREE.CylinderGeometry(R * 0.96, R * 1.04, h, 12, 2).toNonIndexed(), 0.2, o.seed + 3), lowMat(o.grass));
+  const top = new THREE.Mesh(jitter(new THREE.CylinderGeometry(R * 0.96, R * 1.04, h, REAL ? 20 : 12, 2).toNonIndexed(), 0.2, o.seed + 3), lowMat(o.grass, snowy ? 'sand' : 'grass'));
   top.position.y = 0.25 + h / 2 - 0.1; top.receiveShadow = true; top.castShadow = true; g.add(top);
   const H = 0.25 + h - 0.1;
   // 草のふち（がけにかぶさるもこもこ）
   for (let i = 0; i < 18; i++) {
     const a = i / 18 * Math.PI * 2 + rr() * 0.2, sz = 0.28 + rr() * 0.22;
-    const m = new THREE.Mesh(jitter(new THREE.IcosahedronGeometry(sz, 0), sz * 0.25, o.seed + 40 + i), lowMat(snowy ? 0xffffff : (rr() < 0.5 ? o.grass : 0x6cc93e)));
+    const m = new THREE.Mesh(jitter(new THREE.IcosahedronGeometry(sz, 0), sz * 0.25, o.seed + 40 + i), lowMat(snowy ? 0xffffff : (rr() < 0.5 ? o.grass : 0x6cc93e), snowy ? 'sand' : 'grass'));
     m.position.set(Math.cos(a) * R * 1.0, H - 0.08, Math.sin(a) * R * 1.0); m.scale.y = 0.6; m.userData.soft = true; g.add(m);
   }
   if (o.hill) {   // 岩山＋上に草
-    const hl = new THREE.Mesh(jitter(new THREE.ConeGeometry(R * 0.55, o.hill, 9, 3).toNonIndexed(), 0.3, o.seed + 5), lowMat(snowy ? 0xffffff : rockC));
+    const hl = new THREE.Mesh(jitter(new THREE.ConeGeometry(R * 0.55, o.hill, 9, 3).toNonIndexed(), 0.3, o.seed + 5), lowMat(snowy ? 0xffffff : rockC, snowy ? 'sand' : 'rock'));
     hl.position.set(R * 0.15, H + o.hill / 2 - 0.05, -R * 0.2); hl.castShadow = true; hl.receiveShadow = true; g.add(hl);
-    if (!snowy) { const cap = new THREE.Mesh(jitter(new THREE.IcosahedronGeometry(R * 0.32, 1), 0.12, o.seed + 6), lowMat(o.hillC || o.grass)); cap.scale.y = 0.45; cap.position.set(R * 0.15, H + o.hill * 0.62, -R * 0.2); cap.castShadow = true; g.add(cap); }
+    if (!snowy) { const cap = new THREE.Mesh(jitter(new THREE.IcosahedronGeometry(R * 0.32, 1), 0.12, o.seed + 6), lowMat(o.hillC || o.grass, 'grass')); cap.scale.y = 0.45; cap.position.set(R * 0.15, H + o.hill * 0.62, -R * 0.2); cap.castShadow = true; g.add(cap); }
   }
   const foam = new THREE.Mesh(new THREE.RingGeometry(R * 1.2, R * 1.5, 24), new THREE.MeshBasicMaterial({ color: 0xfffaf0, transparent: true, opacity: 0.55, depthWrite: false }));
   foam.userData.noInk = true;
@@ -1114,7 +1223,7 @@ function island(o) {
   if (o.extra) { o.extra(g, H); obst.push([-0.6, -0.7, 1.0]); }
   if (o.hill) obst.push([R * 0.15, -R * 0.2, R * 0.55]);
   const lb = labelSprite(o.name); lb.position.y = H + (o.hill || 0) + 2.4; g.add(lb);
-  inkAll(g, 0.06);   // 絵本風のふちどり
+  if (!REAL) inkAll(g, 0.06);   // 絵本風のふちどり
   g.position.set(o.x, 0, o.z); trip.scene.add(g);
   const ic = { ...o, g, H, top, foam, label: lb, obst, things, holes: [] };
   trip.islands.push(ic); return ic;
@@ -1126,6 +1235,7 @@ trip.islands.forEach((ic, i) => { if (i < 8) seaU.uIsl.value[i].set(ic.x, ic.r, 
 const gltf = new GLTFLoader();
 const PROP_CACHE = {};
 function toonify(root, inkTh) {
+  if (REAL) { root.traverse(o => { if (o.isMesh) { const m = o.material; o.castShadow = !m.transparent; o.receiveShadow = true; if (m.isMeshStandardMaterial && !m.map) { const hsl = {}; m.color.getHSL(hsl); m.color.setHSL(hsl.h, hsl.s * 0.8, hsl.l * 0.9); m.roughness = Math.max(m.roughness, 0.7); } } }); return root; }
   const list = [];
   root.traverse(o => { if (o.isMesh) list.push(o); });
   for (const o of list) {
@@ -1168,7 +1278,19 @@ async function placeIslandProps(ic) {
 }
 trip.islands.forEach(ic => placeIslandProps(ic));
 // 雲：見本の絵のような もくもく雲（水平線のまわりにも）
+const cloudTex = REAL ? (() => { const c = noiseCanvas(256, (x, N) => {
+  for (let k = 0; k < 26; k++) { const px = 40 + Math.random() * 176, py = 110 + (Math.random() - 0.5) * 50 - Math.sin((px - 40) / 176 * Math.PI) * 40, r = 22 + Math.random() * 30;
+    const g = x.createRadialGradient(px, py - r * 0.3, r * 0.1, px, py, r); g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(0.6, 'rgba(240,244,248,.6)'); g.addColorStop(1, 'rgba(225,232,240,0)'); x.fillStyle = g; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); }
+  const sh = x.createLinearGradient(0, 90, 0, 190); sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(120,135,155,.45)'); x.globalCompositeOperation = 'source-atop'; x.fillStyle = sh; x.fillRect(0, 0, N, N); });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })() : null;
 for (let i = 0; i < 22; i++) {
+  if (REAL) {   // ふんわりした雲（板の絵）
+    const far = i < 14, sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex, transparent: true, depthWrite: false, fog: false, opacity: far ? 0.85 : 0.7 }));
+    const sc = far ? 26 + Math.random() * 18 : 12 + Math.random() * 8; sp.scale.set(sc, sc * 0.55, 1);
+    if (far) { const a = (i / 14) * Math.PI * 2 + Math.random() * 0.3; sp.position.set(Math.cos(a) * 120, 8 + Math.random() * 10, Math.sin(a) * 120 - 10); sp.userData.v = 0; }
+    else { sp.position.set(Math.random() * 100 - 50, 16 + Math.random() * 6, Math.random() * 70 - 50); sp.userData.v = 0.3 + Math.random() * 0.4; }
+    trip.scene.add(sp); trip.clouds.push(sp); continue;
+  }
   const g = new THREE.Group(); const far = i < 14;
   const n = 6 + Math.floor(Math.random() * 5);
   for (let k = 0; k < n; k++) {
@@ -1193,8 +1315,8 @@ const tCat = makeCat(0.9); tCat.root.position.set(0, 0.4, 0.35); boat.add(tCat.r
 gltf.load('models/props/toy_ship.glb', (g) => {
   // もらった船のモデル（Tripo製をBlenderで向き・大きさ・絵の大きさを調整）
   const ship = g.scene;
-  ship.traverse(o => { if (o.isMesh) { const m = o.material; o.material = toonMat(0xffffff, { map: m.map || null }); o.castShadow = true; o.receiveShadow = true; } });
-  inkAll(ship, 0.007);   // こまかいモデルなので線は細く
+  ship.traverse(o => { if (o.isMesh) { const m = o.material; if (!REAL) o.material = toonMat(0xffffff, { map: m.map || null }); o.castShadow = true; o.receiveShadow = true; } });
+  if (!REAL) inkAll(ship, 0.007);   // こまかいモデルなので線は細く
   ship.position.y = -0.35;
   for (const c of boat.children.slice()) if (c !== tCat.root) boat.remove(c);
   boat.add(ship);
@@ -1520,7 +1642,7 @@ function setView(v) {
   $('roomBtns').style.display = v === 'room' ? 'flex' : 'none';
   $('tripBtns').style.display = v === 'trip' ? 'flex' : 'none';
   $('camPad').style.display = camPadOn ? 'grid' : 'none';
-  $('paper').style.opacity = v === 'trip' ? '0.18' : '';   // 紙の質感はうすく（色が暗くならないように）
+  $('paper').style.opacity = v === 'trip' ? (REAL ? '0' : '0.18') : '';   // 紙の質感はうすく（色が暗くならないように）
   updateTripBtns(); setHint(); resize();
 }
 function refreshStatus() {
@@ -1666,9 +1788,11 @@ $('btnSet').onclick = () => {
   openModal('⚙️ せってい', `
     <div class="row"><button id="setCat">🐾 猫をえらびなおす</button></div>
     <label class="trial"><input type="checkbox" id="setTrial" ${home.trial ? 'checked' : ''}> 🧪 おためしモード<br><small>タワーパーツ使いほうだい・部屋を広げるのが むりょう・島を何回でも掘れる</small></label>
+    <label class="trial"><input type="checkbox" id="setReal" ${REAL ? 'checked' : ''}> 🏝️ 島と海をリアルな見た目にする<br><small>オフにすると 前の絵本風にもどるよ（切りかえると読みなおします）</small></label>
     <p class="note" style="margin-top:12px">部屋とたびは、このスマホ（ブラウザ）の中に自動で保存されているよ。花壇は「🌷 庭」で育てられるよ。</p>
     <div class="row"><button id="setReset" class="danger">部屋をつくりなおす</button></div>`);
   $('setCat').onclick = () => openCatPicker(false);
+  $('setReal').onchange = (e) => { try { localStorage.setItem(TRIP_STYLE_KEY, e.target.checked ? 'real' : 'ehon'); } catch (er) { /* なし */ } saveHome(); setTimeout(() => location.reload(), 300); };
   $('setTrial').onchange = (e) => { home.trial = e.target.checked; saveHome(); toast(home.trial ? '🧪 おためしモード オン' : '🧪 おためしモード オフ（島で集めたパーツだけ使えるよ）'); };
   const rb = $('setReset');
   rb.onclick = () => { if (rb.dataset.sure !== '1') { rb.dataset.sure = '1'; rb.textContent = 'ほんとうに？（部屋・タワー・木といしが消えます）'; return; } try { localStorage.removeItem(HOME_KEY); } catch (e) { /* なし */ } location.reload(); };
@@ -1760,6 +1884,7 @@ function tickRoom(dt) {
   for (const t of roomTowers) t.g.rotation.y = rcv.yaw - ISO_YAW + (t.rot || 0);   // カメラの方を向く＋えらんだ向き
   for (const o of furnObjs) o.mesh.rotation.y = rcv.yaw;
   for (const t of roomTowers) if (t.age < 1) { t.age = Math.min(1, t.age + dt * 2.5); const k = smooth(t.age); t.g.scale.set(k, k, k); }
+  renderer.toneMapping = THREE.NoToneMapping;
   renderer.render(room.scene, rCam);
 }
 function tickTrip(dt, t) {
@@ -1819,6 +1944,8 @@ function tickTrip(dt, t) {
     tCam.lookAt(camT.x, base.ly, camT.z);
   }
   tSun.position.set(camT.x + 20, 30, camT.z + 10); tSun.target.position.set(camT.x, 0, camT.z);
+  if (skyDome) skyDome.position.set(tCam.position.x, 0, tCam.position.z);
+  renderer.toneMapping = REAL ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; renderer.toneMappingExposure = 1.05;
   renderer.render(trip.scene, tCam);
 }
 function tick() {
